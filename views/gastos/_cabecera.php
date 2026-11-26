@@ -1,7 +1,7 @@
 <?php
 /**
  * Encabezado HTML + menú del módulo.
- * Antes de incluirlo define $GAS_TITULO y, opcionalmente, $GAS_MENU_ACTIVO (bandeja|dashboard|flujos).
+ * Antes de incluirlo define $GAS_TITULO y, opcionalmente, $GAS_MENU_ACTIVO (bandeja|dashboard|flujos|jefes).
  *
  * Tema por organización (GasConfig::$TEMAS): se reemplaza la paleta "indigo" de Tailwind, que es la
  * que usan botones, pestañas, enlaces y resaltados, por la del tema. El fondo y el encabezado no cambian.
@@ -69,6 +69,7 @@ function gasMenuLink($href, $texto, $clave, $activo)
         <?php echo gasMenuLink('index.php', 'Solicitudes <span id="badgePendientes" class="ml-1 hidden rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white"></span>', 'bandeja', $GAS_MENU_ACTIVO); ?>
         <?php if ($GAS_ADMIN) echo gasMenuLink('dashboard.php', 'Dashboard', 'dashboard', $GAS_MENU_ACTIVO); ?>
         <?php if ($GAS_ADMIN) echo gasMenuLink('flujos.php', 'Flujos', 'flujos', $GAS_MENU_ACTIVO); ?>
+        <?php if ($GAS_ADMIN) echo gasMenuLink('jefes.php', 'Jefes directos', 'jefes', $GAS_MENU_ACTIVO); ?>
         <?php if ($GAS_ADMIN) echo gasMenuLink('notificaciones.php', 'Notificaciones', 'notificaciones', $GAS_MENU_ACTIVO); ?>
       </nav>
       <span class="text-sm text-slate-600"><?php echo htmlspecialchars($GAS_USR['nombre'], ENT_QUOTES, 'UTF-8'); ?></span>

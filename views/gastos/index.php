@@ -8,7 +8,7 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
 <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
   <div>
     <h1 class="text-xl font-bold text-slate-900">Solicitudes de gasto</h1>
-    <p class="text-sm text-slate-500">Cotizaciones, anticipos y facturas con su flujo de autorización.</p>
+    <p class="text-sm text-slate-500">Cotizaciones, anticipos y legalizaciones de viáticos con su flujo de autorización.</p>
   </div>
   <button id="btnNueva" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
     + Nueva solicitud
@@ -37,18 +37,28 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
   <button type="button" id="btnExcel" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">⬇ Descargar Excel</button>
 </form>
 
-<!-- Filtros -->
+<!-- Filtros (cada campo con su etiqueta) -->
+<?php $lblCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500'; ?>
 <form id="filtros" class="mb-4 grid gap-3 sm:grid-cols-4">
-  <input name="q" placeholder="Buscar por código, NIT, tercero, preliminar o paso" class="sm:col-span-2 <?php echo $inputCls; ?>">
-  <select name="paso" id="filtroPaso" class="<?php echo $inputCls; ?>">
-    <option value="">Cualquier paso actual</option>
-  </select>
-  <select name="tipo" class="<?php echo $inputCls; ?>">
-    <option value="">Todos los tipos</option>
-    <option value="COTIZACION">Cotización</option>
-    <option value="ANTICIPO">Anticipo</option>
-    <option value="FACTURA">Factura</option>
-  </select>
+  <div class="sm:col-span-2">
+    <label for="filtroBuscar" class="<?php echo $lblCls; ?>">Buscar</label>
+    <input id="filtroBuscar" name="q" placeholder="Código, NIT, tercero, preliminar o paso" class="<?php echo $inputCls; ?>">
+  </div>
+  <div>
+    <label for="filtroOficina" class="<?php echo $lblCls; ?>">Oficina</label>
+    <select name="oficina" id="filtroOficina" class="<?php echo $inputCls; ?>">
+      <option value="">Todas las oficinas</option>
+    </select>
+  </div>
+  <div>
+    <label for="filtroTipo" class="<?php echo $lblCls; ?>">Tipo de solicitud</label>
+    <select name="tipo" id="filtroTipo" class="<?php echo $inputCls; ?>">
+      <option value="">Todos los tipos</option>
+      <option value="COTIZACION">Cotización</option>
+      <option value="ANTICIPO">Anticipo</option>
+      <option value="FACTURA">Legalización sin anticipo (viáticos)</option>
+    </select>
+  </div>
 </form>
 
 <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">

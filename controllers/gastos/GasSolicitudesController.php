@@ -13,7 +13,8 @@ class GasSolicitudesController
     /** Crea una solicitud del tipo indicado (con el flujo elegido, si hay varios) y devuelve su ID. */
     public static function crear($u, $in, $files)
     {
-        $id = GasSolicitudModel::crear(isset($in['tipo']) ? $in['tipo'] : '', $u, isset($in['flujo_id']) ? (int) $in['flujo_id'] : null);
+        $id = GasSolicitudModel::crear(isset($in['tipo']) ? $in['tipo'] : '', $u, isset($in['flujo_id']) ? (int) $in['flujo_id'] : null,
+            isset($in['oficina']) ? $in['oficina'] : null);
         return array('id' => $id);
     }
 
@@ -41,7 +42,7 @@ class GasSolicitudesController
             }
         }
         $s['puedeActuar']   = $s['ESTADO'] === 'EN_CURSO' && $actual && GasSolicitudModel::esResponsable($actual, $s, $u);
-        $s['puedeCancelar'] = $s['ESTADO'] === 'EN_CURSO' && ((int) $s['USUARIO_ID'] === (int) $u['id'] || GasSesion::esAdmin($u));
+        $s['puedeCancelar'] = $s['ESTADO'] === 'EN_CURSO' && ((int) $s['USUARIO_ID'] === (int) $u['id'] || (GasSesion::esAdmin($u) && GasSolicitudModel::enMiSede($s, $u)));
         $s['pasoActual']    = $actual;
         return $s;
     }
@@ -74,7 +75,7 @@ class GasSolicitudesController
     /** Dashboard (solo administradores; ver api.php). */
     public static function dashboard($u, $in, $files)
     {
-        return GasSolicitudModel::dashboard($in);
+        return GasSolicitudModel::dashboard($in, $u);
     }
 
     /** Historial para Excel (los administradores, todo; los demás, donde participaron). */

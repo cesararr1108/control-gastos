@@ -1,7 +1,7 @@
 # Control de gastos
 
 Módulo para gestionar **cotizaciones, anticipos y facturas** con flujos de autorización configurables
-por organización (1000, 2000…), con varias variantes por tipo. Solicitante → Gerencia administrativa → Contabilidad → Tesorería.
+por organización (1000, 2000…), con varias variantes por tipo. Solicitante → (jefe directo, en viáticos) → Gerencia administrativa → Contabilidad → Tesorería.
 
 - PHP 5.5 orientado a objetos, extensión `mssql_`, SQL Server 2019.
 - Interfaz con Tailwind CSS + JavaScript (jQuery/SweetAlert2, reutiliza `lib/js/servicios.js`).
@@ -29,6 +29,9 @@ tests/motor.php                Flujos completos con una base de datos simulada
    ejecuta además `database/migracion_ajustes_nov.sql` (tarjeta, reparto por centros de costo, soporte por ítem de la legalización, devolución del saldo al
    empleado y el paso «Devolver saldo al empleado» en los flujos de anticipo).
    Si vienes de una versión con FTP/push, ejecuta además `database/migracion_ftp_tarjeta_push.sql`.
+   Para la aprobación del jefe directo, la oficina en toda solicitud y la legalización sin anticipo (solo viáticos), ejecuta
+   `database/migracion_jefe_oficina.sql` (crea `T_GAS_JEFE_EXCEPCIONES` y agrega el paso del jefe a los flujos de anticipo y de
+   legalización sin anticipo; usa la tabla de la empresa `T_ROLES_JEFES_DIRECTOS`).
 3. **Conexión:** `GasDb` usa la función que ya tienes: `conectar()` de `models/funciones.php` (se configura en
    `GasConfig::$FUNCIONES_CONEXION` y `GasConfig::ARCHIVO_CONEXION`). Si devuelve el enlace de `mssql_connect`, se usa;
    si no devuelve nada, se usa la última conexión abierta.
@@ -53,6 +56,8 @@ tests/motor.php                Flujos completos con una base de datos simulada
    (menú «Notificaciones», solo administradores). Ejecuta `database/migracion_notificaciones_log.sql` para que
    esa pantalla muestre cada aviso enviado y lo que respondió la API. En los pasos de aprobación también se avisa
    a Gerencia administrativa (`$ROLES_ADMIN_TITULOS`), que puede aprobar aunque el paso esté asignado a otro rol.
+   Los roles de `$ROLES_ADMIN` (el rol 1) son administradores totales: ven todas las sedes. Los de `$ROLES_ADMIN_TITULOS`
+   (gerentes administrativos) solo ven y aprueban las solicitudes de su oficina (`ses_OfcVentas`).
 7. **Login:** en `views/gastos/_inicio.php` ajusta `$LOGIN_URL`. El módulo lee las variables de sesión existentes
    (`ses_Id`, `ses_RolesId`, `ses_NumOrg`, `ses_OfcVentas`, `ses_DepId`, `ses_Usuario`).
 8. **Flujos:** entra a `views/gastos/flujos.php` y asigna el rol responsable de cada paso (por flujo y organización).

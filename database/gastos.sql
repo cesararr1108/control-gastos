@@ -336,6 +336,31 @@ IF COL_LENGTH('dbo.T_GAS_LEGALIZACION_DETALLE', 'ARCHIVO_ID') IS NULL
 GO
 
 /* ----------------------------------------------------------------------------
+   Aprobación del jefe directo (solo viáticos).
+   T_ROLES_JEFES_DIRECTOS es la tabla de la empresa (ID_ROL, ID_ROL_JEFE): un rol puede tener uno o
+   varios jefes y cualquiera de ellos aprueba. Por defecto todo rol con jefe requiere su aprobación;
+   T_GAS_JEFE_EXCEPCIONES guarda los roles que el administrador exceptúa (pantalla «Jefes directos»).
+   ---------------------------------------------------------------------------- */
+IF OBJECT_ID('dbo.T_ROLES_JEFES_DIRECTOS') IS NULL
+CREATE TABLE dbo.T_ROLES_JEFES_DIRECTOS (
+  ID_ROL      int,
+  ID_ROL_JEFE int
+);
+GO
+IF OBJECT_ID('dbo.T_GAS_JEFE_EXCEPCIONES') IS NULL
+CREATE TABLE dbo.T_GAS_JEFE_EXCEPCIONES (
+  ROL_ID     int      NOT NULL,                       -- T_ROLES.ID que se salta la aprobación del jefe
+  USUARIO_ID int      NULL,                           -- quién lo configuró
+  FECHA      datetime NOT NULL DEFAULT GETDATE(),
+  CONSTRAINT PK_T_GAS_JEFE_EXCEPCIONES PRIMARY KEY CLUSTERED (ROL_ID)
+);
+GO
+/* Filtro por oficina del inicio y vista por sede del gerente administrativo. */
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_T_GAS_SOLICITUDES_OFICINA' AND object_id = OBJECT_ID('dbo.T_GAS_SOLICITUDES'))
+  CREATE NONCLUSTERED INDEX IX_T_GAS_SOLICITUDES_OFICINA ON dbo.T_GAS_SOLICITUDES (OFICINA_VENTAS);
+GO
+
+/* ----------------------------------------------------------------------------
    4. FLUJOS PREDETERMINADOS (generales, para todas las organizaciones)
    Los responsables se buscan por el titulo del rol (T_ROLES.TITULO). Si no hay
    coincidencia queda NULL y se asigna desde la pantalla "Flujos". Una solicitud
@@ -373,12 +398,14 @@ BEGIN
   SET @f = SCOPE_IDENTITY();
   INSERT dbo.T_GAS_FLUJO_PASOS (FLUJO_ID, ORDEN, ACCION, NOMBRE, RESPONSABLE_TIPO, ROL_ID, CONDICION) VALUES
     (@f, 1, 'SOLICITAR_ANTICIPO',   'Solicitar anticipo',                 'SOLICITANTE', NULL,    'SIEMPRE'),
-    (@f, 2, 'APROBAR',              'Aprobar anticipo',                   'ROL',         @rolGA,  'SIEMPRE'),
-    (@f, 3, 'MONTAR_PRELIMINAR',    'Legalización',   'SOLICITANTE', NULL,    'SIEMPRE'),
-    (@f, 4, 'APROBAR',              'Aprobar preliminar / legalizacion',  'ROL',         @rolGA,  'SIEMPRE'),
-    (@f, 5, 'CONTABILIZAR',         'Contabilizar',                       'ROL',         @rolCont,'SIEMPRE'),
-    (@f, 6, 'PAGAR',                'Pagar y montar comprobante',         'ROL',         @rolTes, 'SIEMPRE'),
-    (@f, 7, 'PAGAR_SALDO',          'Devolver saldo al empleado',         'ROL',         @rolTes, 'SALDO_EMPLEADO');
+    (@f, 2, 'APROBAR_JEFE',         'Aprobación del jefe directo',        'JEFE',        NULL,    'JEFE_VIATICOS'),
+    (@f, 3, 'APROBAR',              'Aprobar anticipo',                   'ROL',         @rolGA,  'SIEMPRE'),
+    (@f, 4, 'MONTAR_PRELIMINAR',    'Legalización',   'SOLICITANTE', NULL,    'SIEMPRE'),
+    (@f, 5, 'APROBAR_JEFE',         'Aprobación del jefe directo',        'JEFE',        NULL,    'JEFE_VIATICOS'),
+    (@f, 6, 'APROBAR',              'Aprobar preliminar / legalizacion',  'ROL',         @rolGA,  'SIEMPRE'),
+    (@f, 7, 'CONTABILIZAR',         'Contabilizar',                       'ROL',         @rolCont,'SIEMPRE'),
+    (@f, 8, 'PAGAR',                'Pagar y montar comprobante',         'ROL',         @rolTes, 'SIEMPRE'),
+    (@f, 9, 'PAGAR_SALDO',          'Devolver saldo al empleado',         'ROL',         @rolTes, 'SALDO_EMPLEADO');
 END
 
 IF NOT EXISTS (SELECT 1 FROM dbo.T_GAS_FLUJOS WHERE TIPO='FACTURA' AND ORGANIZACION_VENTA IS NULL AND NOMBRE='Factura (general)')
@@ -386,10 +413,11 @@ BEGIN
   INSERT dbo.T_GAS_FLUJOS (TIPO, NOMBRE) VALUES ('FACTURA', 'Factura (general)');
   SET @f = SCOPE_IDENTITY();
   INSERT dbo.T_GAS_FLUJO_PASOS (FLUJO_ID, ORDEN, ACCION, NOMBRE, RESPONSABLE_TIPO, ROL_ID, CONDICION) VALUES
-    (@f, 1, 'MONTAR_PRELIMINAR',    'Legalización',                      'SOLICITANTE', NULL,    'SIEMPRE'),
-    (@f, 2, 'APROBAR',              'Aprobar preliminar',                 'ROL',         @rolGA,  'SIEMPRE'),
-    (@f, 3, 'CONTABILIZAR',         'Contabilizar',                       'ROL',         @rolCont,'SIEMPRE'),
-    (@f, 4, 'PAGAR',                'Pagar y montar comprobante',         'ROL',         @rolTes, 'SIEMPRE');
+    (@f, 1, 'MONTAR_PRELIMINAR',    'Legalización de viáticos',          'SOLICITANTE', NULL,    'SIEMPRE'),
+    (@f, 2, 'APROBAR_JEFE',         'Aprobación del jefe directo',        'JEFE',        NULL,    'JEFE_VIATICOS'),
+    (@f, 3, 'APROBAR',              'Aprobar legalización',               'ROL',         @rolGA,  'SIEMPRE'),
+    (@f, 4, 'CONTABILIZAR',         'Contabilizar',                       'ROL',         @rolCont,'SIEMPRE'),
+    (@f, 5, 'PAGAR',                'Pagar y montar comprobante',         'ROL',         @rolTes, 'SIEMPRE');
 END
 
 /* MIGRACION (instalaciones anteriores). Es idempotente y no toca las solicitudes en curso

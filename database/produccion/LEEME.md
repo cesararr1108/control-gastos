@@ -4,11 +4,13 @@ Ejecutar en este orden (SSMS, conectado a la base indicada):
 
 | # | Archivo | Base | Qué hace |
 |---|---|---|---|
-| 1 | `01_esquema_produccion.sql` | **Producción** | Verifica las tablas de la empresa que necesita el módulo y crea las 12 tablas `T_GAS_*` (con las columnas actuales: tarjeta, centros de costo, soporte por fila, devolución del saldo, FTP y notificaciones) y los topes de viáticos 2026. No crea flujos. Re-ejecutable. |
+| 1 | `01_esquema_produccion.sql` | **Producción** | Verifica las tablas de la empresa que necesita el módulo y crea las 13 tablas `T_GAS_*` (incluye la de excepciones del jefe directo) (con las columnas actuales: tarjeta, centros de costo, soporte por fila, devolución del saldo, FTP y notificaciones) y los topes de viáticos 2026. No crea flujos. Re-ejecutable. |
 | 2 | `02_exportar_flujos_CALIDAD.sql` | **Calidad** | Solo lee. Genera el script con los flujos activos y sus pasos (`T_GAS_FLUJOS` / `T_GAS_FLUJO_PASOS`). |
 | 3 | `03_flujos_produccion.sql` | **Producción** | Es el resultado del paso 2 (lo pegas en un archivo nuevo). Inserta los flujos y pasos. Re-ejecutable: no duplica flujos que ya existen. |
 
 ## Detalles importantes
+
+- **Jefe directo (viáticos):** la tabla `T_ROLES_JEFES_DIRECTOS` (`ID_ROL`, `ID_ROL_JEFE`) debe tener los jefes de cada rol. Si los flujos de calidad ya tienen el paso «Aprobación del jefe directo» (se agrega con `database/migracion_jefe_oficina.sql` o desde la pantalla Flujos), el paso 3 lo copia a producción; si no, ejecuta esa migración en producción después del paso 3.
 
 - **Los IDs no se copian.** `ROL_ID` y `USUARIO_ID` pueden ser distintos en producción; el script generado busca el rol por `T_ROLES.TITULO` y el usuario por `T_USUARIOS.EMAIL`. Al final del paso 3 hay una consulta que lista los pasos que quedaron sin responsable (si el rol/usuario no existe con ese título/email); asígnalos desde la pantalla **Flujos**.
 - Solo se exportan flujos **activos**.

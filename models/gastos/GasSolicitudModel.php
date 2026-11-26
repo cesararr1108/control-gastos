@@ -39,12 +39,14 @@ class GasSolicitudModel
      * Crea una solicitud del tipo indicado con el flujo elegido (o el único disponible para la
      * organización del usuario) y deja el primer paso en curso. Devuelve el ID.
      */
-    public static function crear($tipo, $u, $flujoId = null)
+    public static function crear($tipo, $u, $flujoId = null, $oficina = null)
     {
         $tipos = GasCatalogo::tipos();
         if (!isset($tipos[$tipo])) {
             throw new GasError('Tipo de solicitud inválido.');
         }
+        // Toda solicitud lleva la oficina que el solicitante elige (de su organización).
+        $oficina = GasListasModel::oficinaValida($oficina, $u);
         $flujo = GasFlujoModel::resolver($tipo, $u['org'], $flujoId);
         if (!$flujo) {
             throw new GasError('No hay un flujo activo de ' . $tipos[$tipo]['nombre'] . ' para tu organización. Pide al administrador que lo configure.');
@@ -57,12 +59,14 @@ class GasSolicitudModel
 
         GasDb::begin();
         try {
-            // FACTURA nunca tiene anticipo; ANTICIPO siempre; COTIZACION se decide en el flujo.
+            // FACTURA = legalización directa sin anticipo: solo de viáticos (se legaliza con el formato de
+            // legalización de viáticos, con anticipo en cero). ANTICIPO siempre tiene anticipo; COTIZACION lo decide en el flujo.
             $reqAnt = $tipo === GasCatalogo::TIPO_FACTURA ? '0' : ($tipo === GasCatalogo::TIPO_ANTICIPO ? '1' : 'NULL');
+            $viat   = $tipo === GasCatalogo::TIPO_FACTURA;
             $id = GasDb::insert(
-                'INSERT INTO T_GAS_SOLICITUDES (TIPO, FLUJO_ID, USUARIO_ID, ORGANIZACION_VENTA, OFICINA_VENTAS, ID_DPTO, REQUIERE_ANTICIPO) VALUES ('
+                'INSERT INTO T_GAS_SOLICITUDES (TIPO, FLUJO_ID, USUARIO_ID, ORGANIZACION_VENTA, OFICINA_VENTAS, ID_DPTO, REQUIERE_ANTICIPO, TIPO_ANTICIPO, VALOR_ANTICIPO) VALUES ('
                 . GasDb::str($tipo) . ', ' . (int) $flujo['ID'] . ', ' . (int) $u['id'] . ', ' . GasDb::str($u['org']) . ', '
-                . GasDb::str($u['oficina']) . ', ' . GasDb::int($u['dpto']) . ', ' . $reqAnt . ')'
+                . GasDb::str($oficina) . ', ' . GasDb::int($u['dpto']) . ', ' . $reqAnt . ', ' . ($viat ? "'VIATICOS', 0" : 'NULL, NULL') . ')'
             );
             GasDb::query('UPDATE T_GAS_SOLICITUDES SET CODIGO = ' . GasDb::str($tipos[$tipo]['prefijo'] . '-' . str_pad($id, 6, '0', STR_PAD_LEFT)) . ' WHERE ID = ' . $id);
 
@@ -185,16 +189,55 @@ class GasSolicitudModel
     /** Pasos de aprobación que cualquier administrador puede ejecutar (si no es el solicitante). */
     public static $ACCIONES_APROBACION = array('AUTORIZAR_COTIZACION', 'APROBAR');
 
-    /** ¿El usuario debe ejecutar este paso? */
+    /** Caché por petición: ID de usuario => ¿su rol es de gerente administrativo? */
+    private static $solicitanteGerente = array();
+
+    /** ¿El solicitante de la solicitud es gerente administrativo? */
+    public static function solicitanteEsGerente($sol)
+    {
+        $id = (int) $sol['USUARIO_ID'];
+        if (!isset(self::$solicitanteGerente[$id])) {
+            $rol = GasDb::scalar('SELECT ROLES_ID FROM T_USUARIOS WHERE ID = ' . $id);
+            self::$solicitanteGerente[$id] = $rol !== null && GasSesion::esRolGerente($rol);
+        }
+        return self::$solicitanteGerente[$id];
+    }
+
+    /** ¿La solicitud es de la sede del usuario? Los gerentes administrativos solo trabajan con la suya; los demás, con todas. */
+    public static function enMiSede($sol, $u)
+    {
+        $ofi = GasSesion::oficinaRestringida($u);
+        return $ofi === null || (int) $sol['USUARIO_ID'] === (int) $u['id'] || trim((string) $sol['OFICINA_VENTAS']) === $ofi;
+    }
+
+    /**
+     * ¿El usuario debe ejecutar este paso?
+     *  - Un gerente administrativo solo actúa en las solicitudes de su sede (y en las propias).
+     *  - Paso del jefe directo: lo ejecuta cualquiera de los roles jefe del solicitante (T_ROLES_JEFES_DIRECTOS);
+     *    un administrador total (rol 1) puede suplirlo.
+     *  - Pasos de aprobación: un administrador puede aprobar salvo su propia solicitud. Si el solicitante
+     *    es un gerente administrativo, se aprueba él mismo o lo hace un administrador total (rol 1).
+     */
     public static function esResponsable($paso, $sol, $u)
     {
-        // Un administrador también puede aprobar/autorizar, salvo su propia solicitud.
-        if (isset($paso['ACCION']) && in_array($paso['ACCION'], self::$ACCIONES_APROBACION, true)
-            && GasSesion::esAdmin($u) && (int) $sol['USUARIO_ID'] !== (int) $u['id']) {
-            return true;
+        $propia = (int) $sol['USUARIO_ID'] === (int) $u['id'];
+        if (!self::enMiSede($sol, $u)) {
+            return false;
+        }
+        if ($paso['RESPONSABLE_TIPO'] === 'JEFE') {
+            return GasJefesModel::esJefeDe($u, $sol) || (!$propia && GasSesion::esAdminTotal($u));
+        }
+        if (isset($paso['ACCION']) && in_array($paso['ACCION'], self::$ACCIONES_APROBACION, true)) {
+            $deGerencia = $paso['RESPONSABLE_TIPO'] !== 'ROL' || GasSesion::esRolGerente($paso['ROL_ID']);
+            if ($deGerencia && self::solicitanteEsGerente($sol)) {
+                return $propia || GasSesion::esAdminTotal($u);
+            }
+            if (!$propia && GasSesion::esAdmin($u)) {
+                return true;
+            }
         }
         switch ($paso['RESPONSABLE_TIPO']) {
-            case 'SOLICITANTE': return (int) $sol['USUARIO_ID'] === (int) $u['id'];
+            case 'SOLICITANTE': return $propia;
             case 'ROL':         return $paso['ROL_ID'] !== null && (int) $paso['ROL_ID'] === (int) $u['rolId'];
             case 'USUARIO':     return $paso['USUARIO_ID'] !== null && (int) $paso['USUARIO_ID'] === (int) $u['id'];
         }
@@ -202,19 +245,19 @@ class GasSolicitudModel
     }
 
     /**
-     * ¿Puede ver la solicitud? Solicitante, administradores, cualquier responsable/ejecutor de sus pasos
-     * y quien la devolvió para corrección.
+     * ¿Puede ver la solicitud? Solicitante, administradores (el gerente administrativo, solo los de su sede),
+     * cualquier responsable/ejecutor de sus pasos y quien la devolvió para corrección.
      */
     public static function puedeVer($sol, $u)
     {
-        if ((int) $sol['USUARIO_ID'] === (int) $u['id'] || GasSesion::esAdmin($u)) {
+        if ((int) $sol['USUARIO_ID'] === (int) $u['id'] || (GasSesion::esAdmin($u) && self::enMiSede($sol, $u))) {
             return true;
         }
         if ((int) GasDb::scalar('SELECT COUNT(*) FROM T_GAS_SOLICITUD_EVENTOS WHERE SOLICITUD_ID = ' . (int) $sol['ID'] . ' AND USUARIO_ID = ' . (int) $u['id']) > 0) {
             return true;
         }
         $pasos = isset($sol['pasos']) ? $sol['pasos'] : GasDb::all(
-            'SELECT RESPONSABLE_TIPO, ROL_ID, USUARIO_ID, EJECUTADO_POR FROM T_GAS_SOLICITUD_PASOS WHERE SOLICITUD_ID = ' . (int) $sol['ID']
+            'SELECT ACCION, RESPONSABLE_TIPO, ROL_ID, USUARIO_ID, EJECUTADO_POR FROM T_GAS_SOLICITUD_PASOS WHERE SOLICITUD_ID = ' . (int) $sol['ID']
         );
         foreach ($pasos as $p) {
             if (self::esResponsable($p, $sol, $u) || (isset($p['EJECUTADO_POR']) && (int) $p['EJECUTADO_POR'] === (int) $u['id'])) {
@@ -235,7 +278,7 @@ class GasSolicitudModel
                   LEFT JOIN T_GAS_FLUJOS fl ON fl.ID = s.FLUJO_ID";
 
     /** Acciones que cuentan como "por aprobar", "en contabilidad" y "en tesorería". */
-    const ACC_APROBAR = "'APROBAR','AUTORIZAR_COTIZACION'";
+    const ACC_APROBAR = "'APROBAR','AUTORIZAR_COTIZACION','APROBAR_JEFE'";
 
     /**
      * Condiciones de los filtros comunes (arreglo de SQL):
@@ -281,7 +324,20 @@ class GasSolicitudModel
         if (!empty($f['org'])) {
             $w[] = 's.ORGANIZACION_VENTA = ' . GasDb::str($f['org'], 4);
         }
+        if (!empty($f['oficina'])) {
+            $w[] = 'LTRIM(RTRIM(s.OFICINA_VENTAS)) = ' . GasDb::str(trim($f['oficina']), 4);
+        }
         return $w;
+    }
+
+    /**
+     * Restricción de sede: el gerente administrativo solo ve las solicitudes de su oficina (y las que él
+     * mismo hizo). Devuelve la condición SQL o null si el usuario ve todas.
+     */
+    private static function condicionSede($u)
+    {
+        $ofi = GasSesion::oficinaRestringida($u);
+        return $ofi === null ? null : '(LTRIM(RTRIM(s.OFICINA_VENTAS)) = ' . GasDb::lit($ofi) . ' OR s.USUARIO_ID = ' . (int) $u['id'] . ')';
     }
 
     /**
@@ -308,6 +364,9 @@ class GasSolicitudModel
         $uid = (int) $u['id'];
         $rid = (int) $u['rolId'];
         $w   = array('1 = 1');
+        if (($sede = self::condicionSede($u)) !== null) {
+            $w[] = $sede;
+        }
 
         // Una tarjeta del resumen cuenta sobre todas las solicitudes (administradores) o sobre las propias.
         if (!empty($f['tarjeta'])) {
@@ -316,10 +375,7 @@ class GasSolicitudModel
         switch ($vista) {
             case 'pendientes':
                 $w[] = "s.ESTADO = 'EN_CURSO' AND ps.ID IS NOT NULL AND ("
-                     . "(ps.RESPONSABLE_TIPO = 'SOLICITANTE' AND s.USUARIO_ID = $uid)"
-                     . " OR (ps.RESPONSABLE_TIPO = 'ROL' AND ps.ROL_ID = $rid)"
-                     . " OR (ps.RESPONSABLE_TIPO = 'USUARIO' AND ps.USUARIO_ID = $uid)"
-                     . (GasSesion::esAdmin($u) ? " OR (ps.ACCION IN ('AUTORIZAR_COTIZACION','APROBAR') AND s.USUARIO_ID <> $uid)" : '') . ')';
+                     . self::condicionPendiente($u) . ')';
                 break;
             case 'historial':
                 if (!GasSesion::esAdmin($u)) {
@@ -357,6 +413,34 @@ class GasSolicitudModel
         return array('filas' => $rows, 'total' => $total, 'pagina' => $pagina, 'paginas' => $paginas, 'porPagina' => $porPagina);
     }
 
+    /**
+     * Condición SQL «el paso en curso (ps) le toca al usuario». Es la misma regla de esResponsable():
+     *  - el solicitante, el rol o el usuario asignado al paso;
+     *  - el jefe directo del solicitante en los pasos del jefe (el administrador total puede suplirlo);
+     *  - un administrador en los pasos de aprobación ajenos;
+     *  - si el solicitante es un gerente administrativo, sus pasos de Gerencia los aprueba él mismo
+     *    o el administrador total (rol 1), nadie más.
+     * La sede se filtra aparte (condicionSede).
+     */
+    private static function condicionPendiente($u)
+    {
+        $uid   = (int) $u['id'];
+        $rid   = (int) $u['rolId'];
+        $total = GasSesion::esAdminTotal($u);
+        $apr   = "ps.ACCION IN ('AUTORIZAR_COTIZACION','APROBAR')";
+        $ids   = implode(',', array_map('intval', GasSesion::rolesGerente()));
+        // G: paso de aprobación de Gerencia de una solicitud que hizo un gerente administrativo.
+        $G = $ids === '' ? '1 = 0'
+            : "$apr AND (ps.RESPONSABLE_TIPO <> 'ROL' OR ISNULL(ps.ROL_ID, 0) IN ($ids)) AND ISNULL(su.ROLES_ID, 0) IN ($ids)";
+        $base = "(ps.RESPONSABLE_TIPO = 'SOLICITANTE' AND s.USUARIO_ID = $uid)"
+              . " OR (ps.RESPONSABLE_TIPO = 'ROL' AND ps.ROL_ID = $rid)"
+              . " OR (ps.RESPONSABLE_TIPO = 'USUARIO' AND ps.USUARIO_ID = $uid)";
+        $jefe = "ps.RESPONSABLE_TIPO = 'JEFE' AND (" . GasJefesModel::condicionSqlJefe($rid) . ($total ? " OR s.USUARIO_ID <> $uid" : '') . ')';
+        $aprueba = GasSesion::esAdmin($u) ? " OR ($apr AND s.USUARIO_ID <> $uid)" : '';
+        $dueno   = $total ? '1 = 1' : "s.USUARIO_ID = $uid";
+        return "($jefe) OR (($G) AND $dueno) OR (NOT ($G) AND (($base)$aprueba))";
+    }
+
     /** Cuántas solicitudes esperan al usuario (para la insignia de la bandeja). */
     public static function contarPendientes($u)
     {
@@ -372,6 +456,9 @@ class GasSolicitudModel
     public static function estadisticas($u)
     {
         $w = GasSesion::esAdmin($u) ? '1 = 1' : 's.USUARIO_ID = ' . (int) $u['id'];
+        if (($sede = self::condicionSede($u)) !== null) {
+            $w .= ' AND ' . $sede;
+        }
         $r = GasDb::row(
             "SELECT COUNT(*) AS TOTAL,
                     SUM(CASE WHEN s.ESTADO = 'EN_CURSO' THEN 1 ELSE 0 END) AS EN_CURSO,
@@ -396,9 +483,12 @@ class GasSolicitudModel
      * y por rol + tipo, con los filtros de fecha / organización / estado.
      * Valor = valor del preliminar o, si aún no hay, el del anticipo.
      */
-    public static function dashboard($f)
+    public static function dashboard($f, $u = null)
     {
-        $w     = self::filtros(array_intersect_key($f, array_flip(array('desde', 'hasta', 'org', 'estado'))));
+        $w     = self::filtros(array_intersect_key($f, array_flip(array('desde', 'hasta', 'org', 'estado', 'oficina'))));
+        if ($u !== null && ($sede = self::condicionSede($u)) !== null) {
+            $w[] = $sede;
+        }
         $where = $w ? 'WHERE ' . implode(' AND ', $w) : '';
         $from  = "FROM T_GAS_SOLICITUDES s
                   LEFT JOIN T_USUARIOS su ON su.ID = s.USUARIO_ID
@@ -469,6 +559,9 @@ class GasSolicitudModel
         if (!GasSesion::esAdmin($u)) {
             $w[] = self::condicionParticipo($u['id']);
         }
+        if (($sede = self::condicionSede($u)) !== null) {
+            $w[] = $sede;
+        }
         $where = $w ? 'WHERE ' . implode(' AND ', $w) : '';
         return GasDb::all(
             "SELECT TOP 20000 s.CODIGO, s.TIPO, fl.NOMBRE AS FLUJO, s.ESTADO, ps.NOMBRE AS PASO_ACTUAL,
@@ -494,19 +587,6 @@ class GasSolicitudModel
                " . self::FROM_LISTA . " $where
               ORDER BY s.ID DESC"
         );
-    }
-
-    /** Nombres de los pasos en curso (para filtrar por estado actual). */
-    public static function pasosActuales()
-    {
-        $rows = GasDb::all("SELECT DISTINCT ps.NOMBRE FROM T_GAS_SOLICITUD_PASOS ps
-                             JOIN T_GAS_SOLICITUDES s ON s.ID = ps.SOLICITUD_ID
-                            WHERE ps.ESTADO = 'ACTUAL' AND s.ESTADO = 'EN_CURSO' ORDER BY ps.NOMBRE");
-        $out = array();
-        foreach ($rows as $r) {
-            $out[] = $r['NOMBRE'];
-        }
-        return $out;
     }
 
     /* ---------------------------------------------------------------- internos */

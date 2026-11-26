@@ -149,6 +149,10 @@ class GasFlujoModel
             if (!isset($condiciones[$cond])) {
                 throw new GasError("Paso $n: condición inválida.");
             }
+            // «El jefe directo» solo tiene sentido en la aprobación del jefe (y esa acción solo la hace el jefe).
+            if (($rt === 'JEFE') !== ($accion === 'APROBAR_JEFE')) {
+                throw new GasError("Paso $n: la acción «" . $acciones['APROBAR_JEFE']['nombre'] . '» la ejecuta «' . $resp['JEFE'] . '», y ese responsable solo sirve para esa acción.');
+            }
         }
         // El primer paso lo hace el solicitante: es quien "arranca" la solicitud.
         if ($pasos[0]['responsable_tipo'] !== 'SOLICITANTE') {

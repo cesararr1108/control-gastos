@@ -73,11 +73,19 @@ class GasNotificaciones
      * Correos de quien debe ejecutar el paso. En los pasos de aprobación (APROBAR, AUTORIZAR_COTIZACION)
      * también se avisa a Gerencia administrativa (roles de GasConfig::$ROLES_ADMIN_TITULOS), porque
      * puede aprobar aunque el paso esté asignado a otro rol (GasSolicitudModel::esResponsable);
-     * nunca al solicitante de la solicitud.
+     * nunca al solicitante de la solicitud (salvo que el solicitante sea gerente administrativo: él mismo
+     * aprueba su solicitud). En los pasos del jefe directo se avisa a los jefes del rol del solicitante.
      */
     private static function emailsResponsables($paso, $sol, $actorId)
     {
         $out = array();
+        // Solicitud de un gerente administrativo: su aprobación de Gerencia la hace él mismo o un administrador total.
+        if (isset($paso['ACCION']) && in_array($paso['ACCION'], GasSolicitudModel::$ACCIONES_APROBACION, true)
+            && ($paso['RESPONSABLE_TIPO'] !== 'ROL' || GasSesion::esRolGerente($paso['ROL_ID']))
+            && GasSolicitudModel::solicitanteEsGerente($sol)) {
+            $adm = array_map('intval', GasConfig::$ROLES_ADMIN);
+            return self::emailsUsuarios("ESTADO = 'A' AND (ID = " . (int) $sol['USUARIO_ID'] . ($adm ? ' OR ROLES_ID IN (' . implode(',', $adm) . ')' : '') . ')', $actorId);
+        }
         switch ($paso['RESPONSABLE_TIPO']) {
             case 'SOLICITANTE':
                 $out = self::emailsUsuarios('ID = ' . (int) $sol['USUARIO_ID'], $actorId);
@@ -87,6 +95,12 @@ class GasNotificaciones
                 break;
             case 'ROL':
                 $out = $paso['ROL_ID'] ? self::emailsUsuarios("ESTADO = 'A' AND ROLES_ID = " . (int) $paso['ROL_ID'], $actorId) : array();
+                break;
+            case 'JEFE':
+                // Todos los jefes directos del rol del solicitante (cualquiera de ellos puede aprobar).
+                $jefes = GasJefesModel::rolesJefeDeUsuario($sol['USUARIO_ID']);
+                $out = $jefes ? self::emailsUsuarios("ESTADO = 'A' AND ID <> " . (int) $sol['USUARIO_ID']
+                    . ' AND ROLES_ID IN (' . implode(',', array_map('intval', $jefes)) . ')', $actorId) : array();
                 break;
         }
         if (isset($paso['ACCION']) && in_array($paso['ACCION'], GasSolicitudModel::$ACCIONES_APROBACION, true) && GasConfig::$ROLES_ADMIN_TITULOS) {
@@ -248,7 +262,7 @@ class GasNotificaciones
     /** Acción del paso -> clave de título e imagen. */
     public static function claveAccion($accion)
     {
-        $m = array('AUTORIZAR_COTIZACION' => 'autorizar', 'APROBAR' => 'aprobar', 'MONTAR_PRELIMINAR' => 'legalizar',
+        $m = array('AUTORIZAR_COTIZACION' => 'autorizar', 'APROBAR' => 'aprobar', 'APROBAR_JEFE' => 'aprobar', 'MONTAR_PRELIMINAR' => 'legalizar',
             'CONTABILIZAR' => 'contabilizar', 'PAGAR' => 'pagar');
         return isset($m[$accion]) ? $m[$accion] : 'pendiente';
     }

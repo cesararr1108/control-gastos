@@ -35,6 +35,10 @@ class GasDb extends GasDbReal
     public static $centros = array();  // filas de T_GAS_CENTROS_SOLICITUD
     public static $legal = array();    // filas de T_GAS_LEGALIZACION_DETALLE
     public static $centrosCatalogo = array('CC100', 'CC200', 'CC300');
+    public static $rolesGerente = array();   // IDs de rol de «Gerencia administrativa» (T_ROLES.TITULO)
+    public static $rolUsuario = array();     // ID de usuario => ID de rol
+    public static $jefes = array();          // ID de usuario => IDs de los roles jefe (T_ROLES_JEFES_DIRECTOS)
+    public static $excepciones = array();    // IDs de rol exceptuados de la aprobación del jefe
     public static $log = array();
     private static $snapshot = null;
 
@@ -193,8 +197,33 @@ class GasDb extends GasDbReal
         if (preg_match('/FROM T_CAL_PROCESOS WHERE ID = (\d+)/', $sql1, $m)) {
             return array(array('ID' => $m[1], 'PROCESO' => 'Proceso ' . $m[1]));
         }
+        if (preg_match('/^SELECT COUNT\(\*\) FROM T_GAS_SOLICITUD_EVENTOS WHERE SOLICITUD_ID = \d+ AND USUARIO_ID = \d+/', $sql1)) {
+            return array(array('N' => 0));
+        }
+        if (preg_match('/^SELECT ID FROM T_ROLES WHERE TITULO LIKE/', $sql1)) {
+            return array_map(function ($r) { return array('ID' => $r); }, self::$rolesGerente);
+        }
+        if (preg_match('/^SELECT ROLES_ID FROM T_USUARIOS WHERE ID = (\d+)/', $sql1, $m)) {
+            return array(array('ROLES_ID' => isset(self::$rolUsuario[(int) $m[1]]) ? self::$rolUsuario[(int) $m[1]] : 0));
+        }
+        if (preg_match('/FROM T_ROLES_JEFES_DIRECTOS j JOIN T_USUARIOS u ON u.ROLES_ID = j.ID_ROL WHERE u.ID = (\d+)/', $sql1, $m)) {
+            $j = isset(self::$jefes[(int) $m[1]]) ? self::$jefes[(int) $m[1]] : array();
+            return array_map(function ($r) { return array('ROL' => $r); }, $j);
+        }
+        if (preg_match('/^SELECT ROL_ID FROM T_GAS_JEFE_EXCEPCIONES/', $sql1)) {
+            return array_map(function ($r) { return array('ROL_ID' => $r); }, self::$excepciones);
+        }
+        if (preg_match("/^SELECT ACCION FROM T_GAS_SOLICITUD_PASOS WHERE SOLICITUD_ID = \d+ AND ESTADO = 'COMPLETADO' AND ACCION IN/", $sql1)) {
+            $out = array();
+            foreach (self::$pasos as $p) {
+                if ($p['ESTADO'] === 'COMPLETADO' && in_array($p['ACCION'], array('CONTABILIZAR', 'PAGAR'), true)) {
+                    $out[] = array('ACCION' => $p['ACCION']);
+                }
+            }
+            return $out;
+        }
         if (preg_match('/FROM T_ROLES WHERE ID = (\d+)/', $sql1, $m)) {
-            return array(array('TITULO' => $m[1] === '0' ? 'AUXILIAR DE VENTAS' : 'OTRO ROL'));
+            return array(array('TITULO' => $m[1] === '0' ? 'AUXILIAR DE VENTAS' : ($m[1] === '5' ? 'GERENCIA ADMINISTRATIVA' : 'OTRO ROL')));
         }
         if (preg_match('/^SET NOCOUNT ON; INSERT INTO T_GAS_ARCHIVOS \(.*\) VALUES \((.*)\); SELECT/', $sql1, $m)) {
             $v = self::partir($m[1]);
@@ -241,9 +270,10 @@ class GasArchivos
     public static function borrar($rutas) {}
 }
 
-foreach (array('GasListasModel', 'GasSolicitudModel', 'GasMotor') as $c) {
+foreach (array('GasListasModel', 'GasJefesModel', 'GasSolicitudModel', 'GasMotor') as $c) {
     require_once $base . $c . '.php';
 }
+GasDb::$rolesGerente = array(5); // el rol 5 es «Gerencia administrativa»
 
 /* ------------------------------------------------------------------------------------------ */
 
@@ -278,7 +308,7 @@ function actual() { foreach (GasDb::$pasos as $p) { if ($p['ESTADO'] === 'ACTUAL
 function nueva($tipo, $org, $pasos, $extra = array())
 {
     GasDb::$sol = array_merge(array(
-        'ID' => 1, 'TIPO' => $tipo, 'USUARIO_ID' => 10, 'ORGANIZACION_VENTA' => $org, 'ESTADO' => 'EN_CURSO',
+        'ID' => 1, 'TIPO' => $tipo, 'USUARIO_ID' => 10, 'ORGANIZACION_VENTA' => $org, 'OFICINA_VENTAS' => 'OF1', 'ESTADO' => 'EN_CURSO',
         'REQUIERE_ANTICIPO' => $tipo === 'ANTICIPO' ? 1 : 0, 'TIPO_ANTICIPO' => null, 'REQUIERE_SOPORTE_PAGO' => null,
         'VALOR_ANTICIPO' => null, 'SALDO_LEGALIZACION' => null, 'NUM_CONTABILIZACION' => null, 'PROCESO_ID' => null,
         'DESCRIPCION' => null, 'CENTRO_COSTOS' => null,
@@ -297,7 +327,7 @@ function nueva($tipo, $org, $pasos, $extra = array())
 }
 
 $SOL = array('id' => 10, 'rolId' => 0);
-$GA = array('id' => 20, 'rolId' => 5);
+$GA = array('id' => 20, 'rolId' => 5, 'oficina' => 'OF1');
 $CONT = array('id' => 30, 'rolId' => 6);
 $TES = array('id' => 40, 'rolId' => 7);
 
@@ -460,6 +490,114 @@ igual(2, count(GasDb::$centros), 'guarda los dos centros');
 igual('', paso($GA, array('decision' => 'APROBAR')), 'GA aprueba');
 igual('', paso($TES, array('num_comprobante_zp' => 'ZP3', 'fecha_pago' => $hoy)), 'Tesorería paga sin soporte (no se pidió en la cotización)');
 igual('FINALIZADA', GasDb::$sol['ESTADO'], 'finaliza');
+
+echo "Legalización sin anticipo (solo viáticos): jefe directo, Gerencia, Contabilidad y Tesorería\n";
+GasDb::$rolUsuario[10] = 9;     // el solicitante (usuario 10) tiene el rol 9
+GasDb::$jefes[10] = array(8, 4); // sus jefes directos: los roles 8 y 4 (cualquiera de los dos puede aprobar)
+GasJefesModel::limpiarCache();
+$JEFE  = array('id' => 50, 'rolId' => 8, 'oficina' => 'OF1');
+$JEFE2 = array('id' => 51, 'rolId' => 4, 'oficina' => 'OF1');
+$ADM   = array('id' => 1, 'rolId' => 1, 'oficina' => 'OF9');   // administrador total (rol 1)
+$FLUJO_SIN = array(
+    array('MONTAR_PRELIMINAR', 'SOLICITANTE', null, 'SIEMPRE'),
+    array('APROBAR_JEFE', 'JEFE', null, 'JEFE_VIATICOS'),
+    array('APROBAR', 'ROL', 5, 'SIEMPRE'),
+    array('CONTABILIZAR', 'ROL', 6, 'SIEMPRE'),
+    array('PAGAR', 'ROL', 7, 'SIEMPRE'),
+);
+$sinAnt = array('TIPO_ANTICIPO' => 'VIATICOS', 'REQUIERE_ANTICIPO' => 0, 'VALOR_ANTICIPO' => 0);
+nueva('FACTURA', '1000', $FLUJO_SIN, $sinAnt);
+$tercSin = $tercero; unset($tercSin['centro_costos']);
+$legSin = array_merge($tercSin, array('proceso_id' => '3', 'requiere_soporte' => 'SI',
+    'viaticos_fecha_inicio' => $hoy, 'viaticos_fecha_fin' => $hoy,
+    'legal' => array(array('fecha' => $hoy, 'detalle' => 'Cali taxis', 'centro_costo' => 'CC100', 'v' => array('BUS_TAXIS' => '80000')))));
+$fSop = array('legal_soporte_0' => archivo('taxi.pdf'));
+igual('F-FR-0138: indica el motivo y el lugar del viaje.', paso($SOL, $legSin, $fSop), 'sin motivo del viaje: error (formato de legalización de viáticos, org. 1000)');
+igual('F-FR-0138: la fecha de regreso no puede ser anterior a la fecha de salida.', paso($SOL, array_merge($legSin, array('viaticos_motivo' => 'Cali', 'viaticos_fecha_inicio' => $hoy, 'viaticos_fecha_fin' => date('Y-m-d', strtotime('-2 day')))), $fSop), 'regreso antes de la salida: error');
+igual('', paso($SOL, array_merge($legSin, array('viaticos_motivo' => 'Visita a cliente en Cali')), $fSop), 'legaliza con el formato de viáticos, sin anticipo');
+igual('0', GasDb::$sol['VALOR_ANTICIPO'], 'el anticipo es cero');
+igual('-80000.00', GasDb::$sol['SALDO_LEGALIZACION'], 'todo lo legalizado es saldo a favor del empleado');
+igual('Visita a cliente en Cali', GasDb::$sol['VIATICOS_MOTIVO'], 'guarda el motivo del viaje');
+igual('APROBAR_JEFE#2', actual(), 'antes de Gerencia sigue la aprobación del jefe directo');
+igual('Este paso no te corresponde.', paso($GA, array('decision' => 'APROBAR')), 'Gerencia no puede saltarse al jefe');
+igual('Este paso no te corresponde.', paso($CONT, array('decision' => 'APROBAR')), 'otro rol tampoco');
+igual('', paso($JEFE, array('decision' => 'DEVOLVER', 'comentario' => 'Falta un taxi')), 'el jefe devuelve');
+igual('MONTAR_PRELIMINAR#1', actual(), 'vuelve al solicitante');
+igual('', paso($SOL, array_merge($legSin, array('viaticos_motivo' => 'Visita a cliente en Cali')), $fSop), 'el solicitante reenvía');
+igual('', paso($JEFE2, array('decision' => 'APROBAR')), 'el otro jefe (segundo rol jefe) aprueba');
+igual('APROBAR#3', actual(), 'ahora sí, Gerencia administrativa');
+igual('', paso($GA, array('decision' => 'APROBAR')), 'GA aprueba');
+igual('', paso($CONT, array('num_contabilizacion' => '1712345678')), 'Contabilidad contabiliza');
+igual('Adjunta el soporte de pago.', paso($TES, array('num_comprobante_zp' => 'ZP9', 'fecha_pago' => $hoy)), 'Tesorería: pidió soporte de pago');
+igual('', paso($TES, array('num_comprobante_zp' => 'ZP9', 'fecha_pago' => $hoy), array('comprobante' => archivo('zp.png'))), 'Tesorería paga');
+igual('FINALIZADA', GasDb::$sol['ESTADO'], 'finaliza');
+
+echo "Jefe directo: un rol exceptuado por el administrador se salta ese paso\n";
+GasDb::$excepciones = array(9);
+GasJefesModel::limpiarCache();
+nueva('FACTURA', '1000', $FLUJO_SIN, $sinAnt);
+paso($SOL, array_merge($legSin, array('viaticos_motivo' => 'Visita')), $fSop);
+igual('APROBAR#3', actual(), 'rol exceptuado: pasa directo a Gerencia');
+igual('OMITIDO', GasDb::$pasos[2]['ESTADO'], 'el paso del jefe se omite');
+GasDb::$excepciones = array();
+GasDb::$jefes[10] = array();      // un rol sin jefe tampoco pasa por el jefe
+GasJefesModel::limpiarCache();
+nueva('FACTURA', '1000', $FLUJO_SIN, $sinAnt);
+paso($SOL, array_merge($legSin, array('viaticos_motivo' => 'Visita')), $fSop);
+igual('APROBAR#3', actual(), 'rol sin jefe: pasa directo a Gerencia');
+GasDb::$jefes[10] = array(8, 4);
+GasJefesModel::limpiarCache();
+nueva('ANTICIPO', '1000', array(array('SOLICITAR_ANTICIPO', 'SOLICITANTE', null, 'SIEMPRE'), array('APROBAR_JEFE', 'JEFE', null, 'JEFE_VIATICOS'), array('APROBAR', 'ROL', 5, 'SIEMPRE')));
+paso($SOL, array_merge($tercSin, array('tipo_anticipo' => 'FACTURA', 'proceso_id' => '3', 'requiere_soporte' => 'NO', 'descripcion' => 'x', 'valor_anticipo' => '1000',
+    'centros' => array(array('centro' => 'CC100', 'valor' => '1000')))));
+igual('APROBAR#3', actual(), 'anticipo por factura (no viáticos): no pasa por el jefe');
+igual('', paso($ADM, array('decision' => 'APROBAR')), 'el administrador total aprueba');
+
+echo "Administrador total puede suplir al jefe directo\n";
+nueva('FACTURA', '1000', $FLUJO_SIN, $sinAnt);
+paso($SOL, array_merge($legSin, array('viaticos_motivo' => 'Visita')), $fSop);
+igual('', paso($ADM, array('decision' => 'APROBAR')), 'el administrador (rol 1) aprueba en lugar del jefe');
+igual('APROBAR#3', actual(), 'sigue Gerencia');
+
+echo "Devolver desde Contabilidad y Tesorería: vuelve directo al solicitante, que debe montar todo de nuevo\n";
+nueva('ANTICIPO', '1000', $FLUJO_VIATICOS);
+paso($SOL, $viaje, array('formato_firmado' => archivo('f.pdf'), 'finiquito' => archivo('q.pdf')));
+paso($GA, array('decision' => 'APROBAR'));
+igual('CONTABILIZAR#3', actual(), 'llega a Contabilidad');
+igual('Escribe qué debe corregir el solicitante.', paso($CONT, array('decision' => 'DEVOLVER')), 'devolver sin motivo: error');
+igual('', paso($CONT, array('decision' => 'DEVOLVER', 'comentario' => 'El valor no cuadra')), 'Contabilidad devuelve (sin número de contabilización)');
+igual('SOLICITAR_ANTICIPO#1', actual(), 'la solicitud vuelve al solicitante');
+igual('PENDIENTE', GasDb::$pasos[2]['ESTADO'], 'Gerencia tendrá que aprobar de nuevo');
+paso($SOL, $viaje);
+paso($GA, array('decision' => 'APROBAR'));
+igual('', paso($CONT, array('num_contabilizacion' => '1712345678')), 'tras corregir, Contabilidad contabiliza');
+igual('PAGAR#4', actual(), 'sigue Tesorería');
+igual('', paso($TES, array('decision' => 'DEVOLVER', 'comentario' => 'Cuenta bancaria errada')), 'Tesorería devuelve');
+igual('SOLICITAR_ANTICIPO#1', actual(), 'vuelve al solicitante');
+igual(null, GasDb::$sol['NUM_CONTABILIZACION'], 'se borra la contabilización: la nueva vuelta empieza de cero');
+paso($SOL, $viaje);
+paso($GA, array('decision' => 'APROBAR'));
+igual('CONTABILIZAR#3', actual(), 'otra vez Contabilidad (primera contabilización, no compensación)');
+igual('', paso($CONT, array('num_contabilizacion' => '1712345679')), 'contabiliza con número nuevo');
+
+echo "Gerente administrativo: se aprueba a sí mismo (o el administrador total); solo trabaja con su sede\n";
+GasDb::$rolUsuario[20] = 5;      // el usuario 20 es gerente administrativo
+nueva('ANTICIPO', '1000', $FLUJO_VIATICOS, array('USUARIO_ID' => 20));
+$GA2 = array('id' => 21, 'rolId' => 5, 'oficina' => 'OF1');
+igual('', paso($GA, $viaje, array('formato_firmado' => archivo('f.pdf'), 'finiquito' => archivo('q.pdf'))), 'el gerente administrativo solicita');
+igual('Este paso no te corresponde.', paso($GA2, array('decision' => 'APROBAR')), 'otro gerente de la misma sede no puede aprobarla');
+igual('', paso($GA, array('decision' => 'APROBAR')), 'él mismo aprueba su solicitud');
+nueva('ANTICIPO', '1000', $FLUJO_VIATICOS, array('USUARIO_ID' => 20));
+paso($GA, $viaje, array('formato_firmado' => archivo('f.pdf'), 'finiquito' => archivo('q.pdf')));
+igual('', paso($ADM, array('decision' => 'APROBAR')), 'el administrador rol 1 también puede aprobarla');
+$GA_OF2 = array('id' => 22, 'rolId' => 5, 'oficina' => 'OF2');
+nueva('ANTICIPO', '1000', $FLUJO_VIATICOS);
+paso($SOL, $viaje, array('formato_firmado' => archivo('f.pdf'), 'finiquito' => archivo('q.pdf')));
+igual('Este paso no te corresponde.', paso($GA_OF2, array('decision' => 'APROBAR')), 'el gerente de otra sede no aprueba solicitudes de esta sede');
+igual(false, GasSolicitudModel::puedeVer(array('ID' => 1, 'USUARIO_ID' => 10, 'OFICINA_VENTAS' => 'OF1', 'pasos' => array()), $GA_OF2), 'ni las ve');
+igual(true, GasSolicitudModel::puedeVer(array('ID' => 1, 'USUARIO_ID' => 10, 'OFICINA_VENTAS' => 'OF1', 'pasos' => array()), $GA2), 'el gerente de la misma sede sí');
+igual(true, GasSolicitudModel::puedeVer(array('ID' => 1, 'USUARIO_ID' => 10, 'OFICINA_VENTAS' => 'OF1', 'pasos' => array()), $ADM), 'el administrador total ve todas');
+igual('', paso($GA, array('decision' => 'APROBAR')), 'el gerente de la misma sede aprueba');
 
 echo $fallos ? "\n$fallos prueba(s) fallaron\n" : "\nTodo bien\n";
 exit($fallos ? 1 : 0);

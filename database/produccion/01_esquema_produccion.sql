@@ -370,7 +370,32 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_T_GAS_NOTIFICACIONES_S
   CREATE NONCLUSTERED INDEX IX_T_GAS_NOTIFICACIONES_SOL ON dbo.T_GAS_NOTIFICACIONES (SOLICITUD_ID);
 GO
 
-/* Fin del esquema. Verificacion: deben listarse 12 tablas T_GAS_* (con T_GAS_CENTROS_SOLICITUD y T_GAS_NOTIFICACIONES). */
+/* ----------------------------------------------------------------------------
+   Aprobación del jefe directo (solo viáticos).
+   T_ROLES_JEFES_DIRECTOS es la tabla de la empresa (ID_ROL, ID_ROL_JEFE): un rol puede tener uno o
+   varios jefes y cualquiera de ellos aprueba. Por defecto todo rol con jefe requiere su aprobación;
+   T_GAS_JEFE_EXCEPCIONES guarda los roles que el administrador exceptúa (pantalla «Jefes directos»).
+   ---------------------------------------------------------------------------- */
+IF OBJECT_ID('dbo.T_ROLES_JEFES_DIRECTOS') IS NULL
+CREATE TABLE dbo.T_ROLES_JEFES_DIRECTOS (
+  ID_ROL      int,
+  ID_ROL_JEFE int
+);
+GO
+IF OBJECT_ID('dbo.T_GAS_JEFE_EXCEPCIONES') IS NULL
+CREATE TABLE dbo.T_GAS_JEFE_EXCEPCIONES (
+  ROL_ID     int      NOT NULL,                       -- T_ROLES.ID que se salta la aprobación del jefe
+  USUARIO_ID int      NULL,                           -- quién lo configuró
+  FECHA      datetime NOT NULL DEFAULT GETDATE(),
+  CONSTRAINT PK_T_GAS_JEFE_EXCEPCIONES PRIMARY KEY CLUSTERED (ROL_ID)
+);
+GO
+/* Filtro por oficina del inicio y vista por sede del gerente administrativo. */
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_T_GAS_SOLICITUDES_OFICINA' AND object_id = OBJECT_ID('dbo.T_GAS_SOLICITUDES'))
+  CREATE NONCLUSTERED INDEX IX_T_GAS_SOLICITUDES_OFICINA ON dbo.T_GAS_SOLICITUDES (OFICINA_VENTAS);
+GO
+
+/* Fin del esquema. Verificacion: deben listarse 13 tablas T_GAS_* (con T_GAS_CENTROS_SOLICITUD, T_GAS_NOTIFICACIONES y T_GAS_JEFE_EXCEPCIONES). T_ROLES_JEFES_DIRECTOS es la tabla de jefes de la empresa: se crea vacía solo si no existe (llénala con los jefes de cada rol). */
 SET NOEXEC OFF;
 SELECT name AS TABLA_CREADA FROM sys.tables WHERE name LIKE 'T_GAS[_]%' ORDER BY name;
 GO

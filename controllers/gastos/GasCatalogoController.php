@@ -24,7 +24,8 @@ class GasCatalogoController
             'topes'      => GasListasModel::topesViaticos($u['rolId']),
             'procesos'   => GasListasModel::procesos($u['org']),
             'centrosCostos' => GasListasModel::centrosCostos(),
-            'pasosActuales' => GasSolicitudModel::pasosActuales(),
+            'oficinas'   => GasListasModel::oficinas($u, true), // para elegir al crear (la de la organización) y filtrar el inicio
+            'oficinasCrear' => GasListasModel::oficinas($u),
         );
         if ($out['esAdmin']) {
             $out['roles']    = GasListasModel::roles();

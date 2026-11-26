@@ -95,10 +95,35 @@ class GasMotor
                        WHERE SOLICITUD_ID = $solId AND ORDEN > " . (int) $dest['ORDEN'] . ' AND ORDEN <= ' . (int) $paso['ORDEN']);
         GasDb::query("UPDATE T_GAS_SOLICITUD_PASOS SET ESTADO = 'ACTUAL', DECISION = NULL, FECHA_INICIO = GETDATE(), FECHA_FIN = NULL
                        WHERE ID = " . (int) $dest['ID']);
+        self::limpiarRegistrosContables($solId);
         GasDb::query('UPDATE T_GAS_SOLICITUDES SET PASO_ACTUAL = ' . (int) $dest['ORDEN'] . ', FECHA_MODIFICACION = GETDATE() WHERE ID = ' . $solId);
         GasDb::query('INSERT INTO T_GAS_SOLICITUD_EVENTOS (SOLICITUD_ID, TIPO, PASO_ORDEN, PASO_NOMBRE, DESTINO_ORDEN, DESTINO_NOMBRE, USUARIO_ID, COMENTARIO) VALUES ('
             . $solId . ", 'DEVUELTO', " . (int) $paso['ORDEN'] . ', ' . GasDb::str($paso['NOMBRE'], 120) . ', ' . (int) $dest['ORDEN'] . ', '
             . GasDb::str($dest['NOMBRE'], 120) . ', ' . (int) $u['id'] . ', ' . GasDb::str($comentario, 500) . ')');
+    }
+
+    /**
+     * Al devolver una solicitud los pasos posteriores vuelven a hacerse: se borra lo que Contabilidad y
+     * Tesorería ya habían registrado en esos pasos (el número de contabilización se conserva si un paso de
+     * contabilizar anterior al destino sigue completado; igual el pago). Si no, el primer «Contabilizar» de
+     * la nueva vuelta se confundiría con la compensación.
+     */
+    private static function limpiarRegistrosContables($solId)
+    {
+        $hechas = array();
+        foreach (GasDb::all("SELECT ACCION FROM T_GAS_SOLICITUD_PASOS WHERE SOLICITUD_ID = " . (int) $solId
+            . " AND ESTADO = 'COMPLETADO' AND ACCION IN ('CONTABILIZAR','PAGAR')") as $r) {
+            $hechas[$r['ACCION']] = true;
+        }
+        $set = array('NUM_COMPENSACION = NULL', 'NUM_COMPROBANTE_SALDO = NULL', 'FECHA_PAGO_SALDO = NULL');
+        if (!isset($hechas['CONTABILIZAR'])) {
+            $set[] = 'NUM_CONTABILIZACION = NULL';
+        }
+        if (!isset($hechas['PAGAR'])) {
+            $set[] = 'NUM_COMPROBANTE_ZP = NULL';
+            $set[] = 'FECHA_PAGO = NULL';
+        }
+        GasDb::query('UPDATE T_GAS_SOLICITUDES SET ' . implode(', ', $set) . ' WHERE ID = ' . (int) $solId);
     }
 
     /** El solicitante cancela mientras la solicitud sigue en curso. */
@@ -114,7 +139,7 @@ class GasMotor
             if (!$sol) {
                 throw new GasError('Solicitud no encontrada.');
             }
-            if ((int) $sol['USUARIO_ID'] !== (int) $u['id'] && !GasSesion::esAdmin($u)) {
+            if ((int) $sol['USUARIO_ID'] !== (int) $u['id'] && !(GasSesion::esAdmin($u) && GasSolicitudModel::enMiSede($sol, $u))) {
                 throw new GasError('Solo el solicitante puede cancelar.');
             }
             if ($sol['ESTADO'] !== 'EN_CURSO') {
@@ -361,6 +386,10 @@ class GasMotor
 
         // Anticipo por viáticos: en lugar de la factura se diligencia el formato de legalización.
         if (isset($sol['TIPO_ANTICIPO']) && $sol['TIPO_ANTICIPO'] === 'VIATICOS') {
+            if ($sol['TIPO'] === GasCatalogo::TIPO_FACTURA) {
+                // Legalización directa (sin anticipo): aquí se piden también los datos de quien viaja y del viaje.
+                $sol = self::datosViajeSinAnticipo($sol, $in);
+            }
             self::registrarLegalizacion($sol, $paso, $in, $files, $u);
             return;
         }
@@ -419,6 +448,48 @@ class GasMotor
             . ', TARJETA_BANCO = ' . GasDb::str($tarjeta[2], 80) . ' WHERE ID = ' . (int) $sol['ID']);
     }
 
+    /**
+     * Legalización de viáticos sin anticipo (solicitud de tipo FACTURA): no hubo paso previo con los datos del
+     * viaje, así que se piden aquí: departamento o proceso, datos de quien viaja (el empleado), motivo y fechas
+     * de salida y regreso. El anticipo es cero, por lo que todo lo legalizado es saldo a favor del empleado.
+     * Devuelve la solicitud con esos datos ya aplicados (para que la legalización los vea).
+     */
+    private static function datosViajeSinAnticipo($sol, $in)
+    {
+        $solId = (int) $sol['ID'];
+        $F     = GasConfig::formatosViaticos($sol['ORGANIZACION_VENTA']);
+        $F     = $F['legalizacion'];
+        $motivo = self::texto($in, 'viaticos_motivo', 300, "$F: indica el motivo y el lugar del viaje.");
+        $ini    = isset($in['viaticos_fecha_inicio']) ? trim($in['viaticos_fecha_inicio']) : '';
+        $fin    = isset($in['viaticos_fecha_fin']) ? trim($in['viaticos_fecha_fin']) : '';
+        if (GasDb::fecha($ini) === 'NULL' || GasDb::fecha($fin) === 'NULL') {
+            throw new GasError("$F: indica la fecha de salida y la de regreso del viaje.");
+        }
+        if ($fin < $ini) {
+            throw new GasError("$F: la fecha de regreso no puede ser anterior a la fecha de salida.");
+        }
+        if ($ini > date('Y-m-d')) {
+            throw new GasError("$F: el viaje debe haber comenzado: esta legalización es de gastos ya realizados.");
+        }
+        if (empty($sol['PROCESO_ID'])) {
+            $proceso = self::proceso($in, true);
+            GasDb::query('UPDATE T_GAS_SOLICITUDES SET PROCESO_ID = ' . (int) $proceso['ID'] . ', PROCESO = ' . GasDb::str($proceso['PROCESO'], 100)
+                . ' WHERE ID = ' . $solId);
+        }
+        // El cargo es el nombre del rol de quien viaja (como en el formato de solicitud).
+        $rolUsuario = (int) GasDb::scalar('SELECT ROLES_ID FROM T_USUARIOS WHERE ID = ' . (int) $sol['USUARIO_ID']);
+        $rol = $rolUsuario > 0 ? GasDb::scalar('SELECT TITULO FROM T_ROLES WHERE ID = ' . $rolUsuario) : null;
+        if ($rol !== null && trim($rol) !== '') {
+            $in['cargo'] = trim($rol);
+        }
+        self::guardarTercero($solId, $in, false);
+        GasDb::query('UPDATE T_GAS_SOLICITUDES SET VIATICOS_MOTIVO = ' . GasDb::str($motivo, 300) . ', DESCRIPCION = ' . GasDb::str($motivo, 500)
+            . ', VIATICOS_FECHA_INICIO = ' . GasDb::fecha($ini) . ', VIATICOS_FECHA_FIN = ' . GasDb::fecha($fin)
+            . ', REQUIERE_ANTICIPO = 0, VALOR_ANTICIPO = 0 WHERE ID = ' . $solId);
+        $sol['VALOR_ANTICIPO'] = 0;
+        return $sol;
+    }
+
     /** APROBAR: aprueba o rechaza (anticipo o preliminar, según cómo se llame el paso). */
     private static function hAprobar($sol, $paso, $in, $files, $u)
     {
@@ -426,6 +497,12 @@ class GasMotor
         $com = self::textoOpcional($in, 'comentario', 500); // el comentario es opcional en todas las decisiones
         $map = array('APROBAR' => 'APROBADO', 'DEVOLVER' => 'DEVUELTO', 'RECHAZAR' => 'RECHAZADO');
         return array('decision' => $map[$d], 'comentario' => $com);
+    }
+
+    /** APROBAR_JEFE: el jefe directo del solicitante aprueba, devuelve o rechaza (antes de Gerencia administrativa). */
+    private static function hAprobarJefe($sol, $paso, $in, $files, $u)
+    {
+        return self::hAprobar($sol, $paso, $in, $files, $u);
     }
 
     /**
@@ -437,6 +514,9 @@ class GasMotor
      */
     private static function hContabilizar($sol, $paso, $in, $files, $u)
     {
+        if (self::pideDevolver($in)) {
+            return self::devolucion($in);
+        }
         $comp = isset($in['num_compensacion']) ? trim($in['num_compensacion']) : '';
         if (!empty($sol['NUM_CONTABILIZACION'])) {
             $num = $sol['NUM_CONTABILIZACION'];
@@ -492,6 +572,9 @@ class GasMotor
      */
     private static function hPagar($sol, $paso, $in, $files, $u)
     {
+        if (self::pideDevolver($in)) {
+            return self::devolucion($in);
+        }
         $zp    = self::texto($in, 'num_comprobante_zp', 30, 'Indica el número de comprobante ZP.');
         $fecha = isset($in['fecha_pago']) ? trim($in['fecha_pago']) : '';
         if (GasDb::fecha($fecha) === 'NULL') {
@@ -515,6 +598,9 @@ class GasMotor
      */
     private static function hPagarSaldo($sol, $paso, $in, $files, $u)
     {
+        if (self::pideDevolver($in)) {
+            return self::devolucion($in);
+        }
         $saldo = isset($sol['SALDO_LEGALIZACION']) ? round((float) $sol['SALDO_LEGALIZACION'], 2) : 0.0;
         if ($saldo >= 0) {
             throw new GasError('Esta solicitud no tiene saldo a favor del empleado.');
@@ -534,7 +620,21 @@ class GasMotor
        AUXILIARES DE VALIDACIÓN Y GUARDADO
        ========================================================================= */
 
-    /** true = APROBAR, false = RECHAZAR. */
+    /**
+     * Contabilidad y Tesorería pueden devolver la solicitud (decision = DEVOLVER) en lugar de completar su
+     * paso: vuelve directo al solicitante, que debe montar todo de nuevo para que Gerencia administrativa
+     * la apruebe otra vez. El motivo es obligatorio.
+     */
+    private static function pideDevolver($in)
+    {
+        return isset($in['decision']) && $in['decision'] === 'DEVOLVER';
+    }
+
+    private static function devolucion($in)
+    {
+        return array('decision' => 'DEVUELTO', 'comentario' => self::texto($in, 'comentario', 500, 'Escribe qué debe corregir el solicitante.'));
+    }
+
     /** 'APROBAR' | 'DEVOLVER' (al solicitante para corrección) | 'RECHAZAR'. */
     private static function decision($in)
     {
