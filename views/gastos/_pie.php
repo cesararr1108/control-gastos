@@ -12,12 +12,16 @@
     )); ?>;
   </script>
   <script src="../../lib/js/servicios.js"></script>
-  <script src="../../lib/js/gastos/gastos.js"></script>
+  <?php
+  // El número de versión (fecha del archivo) evita que el navegador use una copia vieja de los scripts tras una actualización.
+  function gasScript($f) { $r = dirname(__FILE__) . '/../../lib/js/gastos/' . $f; return '../../lib/js/gastos/' . htmlspecialchars($f, ENT_QUOTES, 'UTF-8') . '?v=' . (is_file($r) ? filemtime($r) : 0); }
+  ?>
+  <script src="<?php echo gasScript('gastos.js'); ?>"></script>
   <?php
   // Cada vista declara sus scripts propios en $GAS_SCRIPTS (archivos dentro de lib/js/gastos/).
   if (!empty($GAS_SCRIPTS)) {
       foreach ($GAS_SCRIPTS as $s) {
-          echo '<script src="../../lib/js/gastos/' . htmlspecialchars($s, ENT_QUOTES, 'UTF-8') . '"></script>' . "\n  ";
+          echo '<script src="' . gasScript($s) . '"></script>' . "\n  ";
       }
   }
   ?>
@@ -35,7 +39,7 @@
   // Registro del dispositivo para las notificaciones push (solo si Firebase está configurado).
   if (GasConfig::$FIREBASE_WEB && GasConfig::PUSH_URL !== '') { ?>
   <script>window.GASTOS_FIREBASE = <?php echo json_encode(GasConfig::$FIREBASE_WEB); ?>;</script>
-  <script src="../../lib/js/gastos/push.js"></script>
+  <script src="<?php echo gasScript('push.js'); ?>"></script>
   <?php } ?>
 </body>
 </html>
