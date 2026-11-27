@@ -86,11 +86,12 @@ class GasJefesModel
      */
     public static function configuracion()
     {
+        // El CAST a varchar es necesario: FOR XML devuelve nvarchar(max) y mssql_ (DB-Library) no lo soporta.
         $rows = GasDb::all(
             "SELECT r.ID AS ROL_ID, r.TITULO AS ROL,
-                    STUFF((SELECT ', ' + LTRIM(RTRIM(rj.TITULO)) FROM T_ROLES_JEFES_DIRECTOS j2
+                    CAST(STUFF((SELECT ', ' + CAST(LTRIM(RTRIM(rj.TITULO)) AS varchar(100)) FROM T_ROLES_JEFES_DIRECTOS j2
                              JOIN T_ROLES rj ON rj.ID = j2.ID_ROL_JEFE WHERE j2.ID_ROL = r.ID
-                            ORDER BY rj.TITULO FOR XML PATH('')), 1, 2, '') AS JEFES,
+                            ORDER BY rj.TITULO FOR XML PATH('')), 1, 2, '') AS varchar(500)) AS JEFES,
                     CASE WHEN e.ROL_ID IS NULL THEN 1 ELSE 0 END AS REQUIERE
                FROM T_ROLES r
                LEFT JOIN T_GAS_JEFE_EXCEPCIONES e ON e.ROL_ID = r.ID
