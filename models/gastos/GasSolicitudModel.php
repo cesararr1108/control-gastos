@@ -590,9 +590,9 @@ class GasSolicitudModel
                          WHEN 'FONDO_ROMA' THEN 'Fondo Roma' WHEN 'FONDO_PROVEEDORES' THEN 'Fondo proveedores' ELSE '' END AS FONDO,
                     s.TARJETA_TITULAR, s.TARJETA_BANCO,
                     CASE s.REQUIERE_SOPORTE_PAGO WHEN 1 THEN 'Sí' WHEN 0 THEN 'No' ELSE '' END AS REQUIERE_SOPORTE_PAGO,
-                    STUFF((SELECT '; ' + CASE c.ETAPA WHEN 'ANTICIPO' THEN 'Anticipo ' ELSE '' END + LTRIM(RTRIM(c.CENTRO_COSTO)) + ': ' + CONVERT(varchar(30), c.VALOR)
+                    CAST(STUFF((SELECT '; ' + CASE c.ETAPA WHEN 'ANTICIPO' THEN 'Anticipo ' ELSE '' END + LTRIM(RTRIM(c.CENTRO_COSTO)) + ': ' + CONVERT(varchar(30), c.VALOR)
                              FROM T_GAS_CENTROS_SOLICITUD c WHERE c.SOLICITUD_ID = s.ID
-                              ORDER BY c.ID FOR XML PATH('')), 1, 2, '') AS CENTROS_REPARTO,
+                              ORDER BY c.ID FOR XML PATH('')), 1, 2, '') AS varchar(2000)) AS CENTROS_REPARTO,
                     CONVERT(varchar(10), s.FECHA_FACTURA, 120) AS FECHA_FACTURA,
                     s.NUM_CONTABILIZACION, s.NUM_COMPENSACION, s.NUM_COMPROBANTE_ZP,
                     CONVERT(varchar(10), s.FECHA_PAGO, 120) AS FECHA_PAGO,
