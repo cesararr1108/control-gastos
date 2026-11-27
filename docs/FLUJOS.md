@@ -224,9 +224,12 @@ varios centros de costo, cotización que legaliza directo).
 
 La pestaña **Historial** (con su descarga a Excel) está disponible para todos los roles:
 
-- los **administradores** ven todas las solicitudes;
-- los **demás roles** ven las que **solicitaron** y aquellas en las que **intervinieron** (ejecutaron un paso: aprobaron,
-  contabilizaron, pagaron… o la devolvieron para corrección).
+- los **administradores y los gerentes administrativos** ven todas las solicitudes (de todas las oficinas);
+- los **demás roles** ven las que **solicitaron**, las de sus **subordinados** (si son jefe directo según `T_ROLES_JEFES_DIRECTOS`) y aquellas en las que
+  **intervinieron** (ejecutaron un paso: aprobaron, contabilizaron, pagaron… o la devolvieron para corrección).
+
+Las tablas muestran la **oficina** de cada solicitud, y las pestañas «Por atender» y «Mis solicitudes» llevan una insignia con cuántas hay
+(las mías que siguen en curso). La limitación por sede del gerente administrativo aplica a lo que atiende («Por atender», tarjetas), no al historial.
 
 ## 7. Oficina y sede
 

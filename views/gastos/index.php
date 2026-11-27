@@ -20,15 +20,15 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
 
 <!-- Pestañas por vista -->
 <div id="tabs" class="mb-4 flex flex-wrap gap-1 border-b border-slate-200 text-sm font-semibold">
-  <button data-vista="pendientes" class="tab -mb-px border-b-2 px-4 py-2">Por atender</button>
-  <button data-vista="mias" class="tab -mb-px border-b-2 px-4 py-2">Mis solicitudes</button>
-  <!-- Historial: los administradores ven todas; los demás, las que solicitaron o en las que intervinieron -->
+  <button data-vista="pendientes" class="tab -mb-px border-b-2 px-4 py-2">Por atender <span id="badgeTabPendientes" class="ml-1 hidden rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white"></span></button>
+  <button data-vista="mias" class="tab -mb-px border-b-2 px-4 py-2">Mis solicitudes <span id="badgeTabMias" class="ml-1 hidden rounded-full bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white"></span></button>
+  <!-- Historial: administradores y gerentes ven todas; los demás, las propias, las de sus subordinados y aquellas en las que intervinieron -->
   <button data-vista="historial" class="tab -mb-px border-b-2 px-4 py-2">Historial</button>
 </div>
 
 <!-- Historial: solo consulta al pulsar el botón -->
 <form id="barraHistorial" class="mb-4 hidden flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
-  <?php if (!$GAS_ADMIN) { ?><p class="w-full text-xs text-slate-500">Se muestran las solicitudes que hiciste y aquellas en las que interviniste (aprobaste, contabilizaste, pagaste o devolviste).</p><?php } ?>
+  <?php if (!$GAS_ADMIN) { ?><p class="w-full text-xs text-slate-500">Se muestran las solicitudes que hiciste, las de tus subordinados (si eres jefe directo) y aquellas en las que interviniste (aprobaste, contabilizaste, pagaste o devolviste).</p><?php } ?>
   <div><label class="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Desde</label>
     <input type="date" name="desde" required class="<?php echo $inputCls; ?>"></div>
   <div><label class="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Hasta</label>
@@ -68,6 +68,7 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
       <tr>
         <th class="px-4 py-3">Código</th>
         <th class="px-4 py-3">Tercero</th>
+        <th class="px-4 py-3">Oficina</th>
         <th class="px-4 py-3">Proceso</th>
         <th class="px-4 py-3 text-right">Valor</th>
         <th class="px-4 py-3">Estado</th>

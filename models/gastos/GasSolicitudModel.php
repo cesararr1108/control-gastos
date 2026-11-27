@@ -245,12 +245,14 @@ class GasSolicitudModel
     }
 
     /**
-     * ¿Puede ver la solicitud? Solicitante, administradores (el gerente administrativo, solo los de su sede),
+     * ¿Puede ver la solicitud? Solicitante, administradores y gerentes administrativos (todas), jefe directo,
      * cualquier responsable/ejecutor de sus pasos y quien la devolvió para corrección.
      */
     public static function puedeVer($sol, $u)
     {
-        if ((int) $sol['USUARIO_ID'] === (int) $u['id'] || (GasSesion::esAdmin($u) && self::enMiSede($sol, $u))) {
+        // Solicitante, administradores y gerentes (el historial les muestra todo; actuar sigue limitado a su sede) y
+        // el jefe directo del solicitante (cada jefe ve lo suyo y lo de sus subordinados).
+        if ((int) $sol['USUARIO_ID'] === (int) $u['id'] || GasSesion::esAdmin($u) || GasJefesModel::esJefeDe($u, $sol)) {
             return true;
         }
         if ((int) GasDb::scalar('SELECT COUNT(*) FROM T_GAS_SOLICITUD_EVENTOS WHERE SOLICITUD_ID = ' . (int) $sol['ID'] . ' AND USUARIO_ID = ' . (int) $u['id']) > 0) {
@@ -352,6 +354,12 @@ class GasSolicitudModel
              . " OR EXISTS (SELECT 1 FROM T_GAS_SOLICITUD_EVENTOS ex WHERE ex.SOLICITUD_ID = s.ID AND ex.USUARIO_ID = $uid))";
     }
 
+    /** Solicitudes de los subordinados: las de usuarios cuyo rol tiene como jefe directo el rol $rolId (alias su = solicitante). */
+    public static function condicionSubordinados($rolId)
+    {
+        return 'su.ROLES_ID IN (SELECT jd.ID_ROL FROM T_ROLES_JEFES_DIRECTOS jd WHERE jd.ID_ROL_JEFE = ' . (int) $rolId . ')';
+    }
+
     /**
      * Listado paginado.
      * $vista: 'pendientes' (me toca actuar) | 'mias' | 'historial' (filtra por fechas: los administradores
@@ -364,13 +372,14 @@ class GasSolicitudModel
         $uid = (int) $u['id'];
         $rid = (int) $u['rolId'];
         $w   = array('1 = 1');
-        if (($sede = self::condicionSede($u)) !== null) {
-            $w[] = $sede;
-        }
 
         // Una tarjeta del resumen cuenta sobre todas las solicitudes (administradores) o sobre las propias.
         if (!empty($f['tarjeta'])) {
             $vista = GasSesion::esAdmin($u) ? 'todas' : 'mias';
+        }
+        // La sede limita lo que el gerente administrativo atiende; el historial muestra todo a GA y administradores.
+        if ($vista !== 'historial' && ($sede = self::condicionSede($u)) !== null) {
+            $w[] = $sede;
         }
         switch ($vista) {
             case 'pendientes':
@@ -379,7 +388,8 @@ class GasSolicitudModel
                 break;
             case 'historial':
                 if (!GasSesion::esAdmin($u)) {
-                    $w[] = self::condicionParticipo($uid);
+                    $w[] = self::condicionParticipo($uid) . ' OR ' . self::condicionSubordinados($rid);
+                    $w[count($w) - 1] = '(' . $w[count($w) - 1] . ')';
                 }
                 break;
             case 'todas':
@@ -399,7 +409,9 @@ class GasSolicitudModel
         $pagina    = max(1, min($paginas, (int) (isset($f['pagina']) ? $f['pagina'] : 1)));
 
         $rows = GasDb::all(
-            "SELECT s.ID, s.CODIGO, s.TIPO, s.ESTADO, s.PROCESO, s.TERCERO_NIT, s.TERCERO_NOMBRE,
+            "SELECT s.ID, s.CODIGO, s.TIPO, s.ESTADO, s.PROCESO, LTRIM(RTRIM(s.OFICINA_VENTAS)) AS OFICINA,
+                    (SELECT TOP 1 LTRIM(RTRIM(o.DESCRIPCION)) FROM T_OFICINAS_VENTAS o
+                      WHERE LTRIM(RTRIM(o.OFICINA_VENTAS)) = LTRIM(RTRIM(s.OFICINA_VENTAS))) AS OFICINA_NOMBRE, s.TERCERO_NIT, s.TERCERO_NOMBRE,
                     COALESCE(s.VALOR_TOTAL, s.VALOR_ANTICIPO) AS VALOR,
                     CONVERT(varchar(19), s.FECHA_CREACION, 120) AS FECHA_CREACION,
                     CONVERT(varchar(19), s.FECHA_MODIFICACION, 120) AS FECHA_MODIFICACION,
@@ -446,6 +458,12 @@ class GasSolicitudModel
     {
         $r = self::listar('pendientes', array('porPagina' => 5), $u);
         return $r['total'];
+    }
+
+    /** Cuántas solicitudes del usuario siguen en curso (insignia de «Mis solicitudes»). */
+    public static function contarMias($u)
+    {
+        return (int) GasDb::scalar("SELECT COUNT(*) FROM T_GAS_SOLICITUDES WHERE ESTADO = 'EN_CURSO' AND USUARIO_ID = " . (int) $u['id']);
     }
 
     /**
@@ -557,10 +575,7 @@ class GasSolicitudModel
     {
         $w     = self::filtros($f);
         if (!GasSesion::esAdmin($u)) {
-            $w[] = self::condicionParticipo($u['id']);
-        }
-        if (($sede = self::condicionSede($u)) !== null) {
-            $w[] = $sede;
+            $w[] = '(' . self::condicionParticipo($u['id']) . ' OR ' . self::condicionSubordinados($u['rolId']) . ')';
         }
         $where = $w ? 'WHERE ' . implode(' AND ', $w) : '';
         return GasDb::all(

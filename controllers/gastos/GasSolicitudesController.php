@@ -87,6 +87,6 @@ class GasSolicitudesController
     /** Solo el número de pendientes (insignia del menú). */
     public static function contador($u, $in, $files)
     {
-        return array('pendientes' => GasSolicitudModel::contarPendientes($u));
+        return array('pendientes' => GasSolicitudModel::contarPendientes($u), 'mias' => GasSolicitudModel::contarMias($u));
     }
 }
