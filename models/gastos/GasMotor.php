@@ -214,12 +214,14 @@ class GasMotor
         if (!$datos) {
             throw new GasError('Adjunta al menos una cotización en PDF.');
         }
-        // Si la solicitud fue devuelta para corrección, las cotizaciones anteriores se reemplazan.
+        // Si la solicitud fue devuelta para corrección, las cotizaciones anteriores (y sus archivos) se reemplazan.
         GasDb::query('DELETE FROM T_GAS_COTIZACIONES WHERE SOLICITUD_ID = ' . (int) $sol['ID']);
         foreach ($datos as $n => $d) {
             GasDb::query('INSERT INTO T_GAS_COTIZACIONES (SOLICITUD_ID, NUMERO, PROVEEDOR, VALOR, ARCHIVO_ID) VALUES ('
                 . (int) $sol['ID'] . ', ' . $n . ', ' . GasDb::str($d['proveedor'], 150) . ', ' . GasDb::num($d['valor']) . ', ' . (int) $d['archivo'] . ')');
         }
+        GasDb::query("DELETE FROM T_GAS_ARCHIVOS WHERE SOLICITUD_ID = " . (int) $sol['ID'] . " AND CATEGORIA = 'COTIZACION'
+                       AND ID NOT IN (SELECT ARCHIVO_ID FROM T_GAS_COTIZACIONES WHERE SOLICITUD_ID = " . (int) $sol['ID'] . ')');
         GasDb::query('UPDATE T_GAS_SOLICITUDES SET PROCESO_ID = ' . (int) $proceso['ID'] . ', PROCESO = ' . GasDb::str($proceso['PROCESO'], 100)
             . ', REQUIERE_SOPORTE_PAGO = ' . GasDb::bit($soporte) . ', DESCRIPCION = ' . GasDb::str($desc, 500) . ' WHERE ID = ' . (int) $sol['ID']);
         return array('decision' => 'COMPLETADO');
@@ -394,8 +396,8 @@ class GasMotor
             return;
         }
         $num   = self::texto($in, 'num_preliminar', 30, 'Indica el número de preliminar.');
-        if ((function_exists('mb_strlen') ? mb_strlen($num, 'UTF-8') : strlen($num)) > GasConfig::MAX_PRELIMINAR) {
-            throw new GasError('El número de preliminar debe tener máximo ' . GasConfig::MAX_PRELIMINAR . ' caracteres.');
+        if (!preg_match('/^[0-9]{1,' . GasConfig::MAX_PRELIMINAR . '}$/', $num)) {
+            throw new GasError('El número de preliminar debe ser solo números y tener máximo ' . GasConfig::MAX_PRELIMINAR . ' dígitos.');
         }
         $valor = self::valorPositivo($in, 'valor_total', 'Indica el valor de la factura.');
         $fechaF = isset($in['fecha_factura']) ? trim($in['fecha_factura']) : '';
@@ -439,6 +441,10 @@ class GasMotor
             'contrato_pdf'   => array('CONTRATO', 'el contrato u otro soporte', false, 'documento'), // para que GA contraste la factura con lo pactado
         );
         foreach ($archivos as $campo => $meta) {
+            // Si el solicitante vuelve a adjuntar (p. ej. tras una devolución), el archivo anterior de esa categoría se reemplaza.
+            if (self::hayArchivo($in, $files, $campo)) {
+                self::reemplazarCategoria($sol['ID'], $meta[0]);
+            }
             self::guardarArchivo($sol, $paso, $in, $files, $campo, $meta[0], $meta[1], $meta[3], $meta[2], $u);
         }
         self::guardarCentros($sol['ID'], $centros, 'LEGALIZACION');
@@ -506,7 +512,7 @@ class GasMotor
     }
 
     /**
-     * CONTABILIZAR. Primera vez: número de contabilización (empieza por 19 o 17, máx. 10 dígitos) y, si el
+     * CONTABILIZAR. Primera vez: número de contabilización (solo números, máx. 10 dígitos) y, si el
      * flujo lo junta, la compensación opcional. Si la solicitud ya tiene número de contabilización
      * (p. ej. el del anticipo), este paso es la COMPENSACIÓN: el número de compensación es opcional
      * y no se trae por defecto. Puede adjuntar un archivo o
@@ -529,7 +535,7 @@ class GasMotor
         return array('decision' => 'COMPLETADO', 'comentario' => self::textoOpcional($in, 'comentario', 500));
     }
 
-    /** Número de contabilización: solo dígitos, empieza por 19 o por 17 y tiene máximo 10. */
+    /** Número de contabilización: solo dígitos y máximo 10. */
     private static function numeroContabilizacion($in)
     {
         $num = isset($in['num_contabilizacion']) ? trim($in['num_contabilizacion']) : '';
@@ -537,7 +543,7 @@ class GasMotor
             throw new GasError('Indica el número de contabilización.');
         }
         if (!GasCatalogo::contabilizacionValida($num)) {
-            throw new GasError('El número de contabilización debe empezar por 19 o por 17, ser solo dígitos y tener máximo 10.');
+            throw new GasError('El número de contabilización debe ser solo números y tener máximo 10 dígitos.');
         }
         return $num;
     }
@@ -554,6 +560,12 @@ class GasMotor
         }
         self::$rutasNuevas[] = $g['ruta'];
         return self::registrarArchivo($sol['ID'], $paso['ORDEN'], $categoria, $g, $u, $descripcion);
+    }
+
+    /** Borra el registro de los archivos de una categoría (se van a reemplazar por los nuevos). */
+    private static function reemplazarCategoria($solId, $categoria)
+    {
+        GasDb::query('DELETE FROM T_GAS_ARCHIVOS WHERE SOLICITUD_ID = ' . (int) $solId . ' AND CATEGORIA = ' . GasDb::str($categoria));
     }
 
     /** ¿El formulario trae archivo en este campo (FTP o subido)? */
@@ -894,6 +906,12 @@ class GasMotor
         $saldo       = round($recibido - $totalCuenta, 2);
 
         // El archivo general de soportes solo es obligatorio si alguna fila quedó sin su propio soporte.
+        if (self::hayArchivo($in, $files, 'soportes_legalizacion')) {
+            self::reemplazarCategoria($sol['ID'], 'LEGALIZACION');
+        }
+        if (self::hayArchivo($in, $files, 'comprobante_reintegro')) {
+            self::reemplazarCategoria($sol['ID'], 'REINTEGRO');
+        }
         self::guardarArchivo($sol, $paso, $in, $files, 'soportes_legalizacion', 'LEGALIZACION',
             $sinSoporte ? "los soportes de la legalización ($sinSoporte fila(s) no tienen soporte propio)" : 'los soportes de la legalización',
             'imagen', $sinSoporte > 0, $u);

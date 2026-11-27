@@ -362,7 +362,8 @@ igual('', paso($SOL, $viaje, array('formato_firmado' => archivo('firmado.pdf'), 
 igual('0', GasDb::$sol['REQUIERE_SOPORTE_PAGO'], 'guarda «no requiere soporte de pago»');
 igual('100000.00', GasDb::$sol['VALOR_ANTICIPO'], 'valor del anticipo = total del formato');
 igual('', paso($GA, array('decision' => 'APROBAR')), 'GA aprueba el anticipo');
-igual(true, contiene(paso($CONT, array('num_contabilizacion' => '1800000001')), 'empezar por 19 o por 17'), 'contabilización con 18: error');
+igual(true, contiene(paso($CONT, array('num_contabilizacion' => '18A0000001')), 'solo números'), 'contabilización con letras: error');
+igual(true, contiene(paso($CONT, array('num_contabilizacion' => '17123456789')), 'máximo 10'), 'contabilización de 11 dígitos: error');
 igual('', paso($CONT, array('num_contabilizacion' => '1712345678')), 'contabilización con 17 (10 dígitos): pasa');
 igual('', paso($TES, array('num_comprobante_zp' => 'ZP1', 'fecha_pago' => $hoy)), 'Tesorería paga sin soporte (el solicitante dijo que no)');
 igual(0, count(array_filter(GasDb::$archivos, function ($a) { return $a['CATEGORIA'] === 'COMPROBANTE'; })), 'no se registra soporte de pago');
@@ -424,8 +425,8 @@ $FLUJO_FACTURA = array(
     array('PAGAR', 'ROL', 7, 'SIEMPRE'),
 );
 nueva('FACTURA', '2000', $FLUJO_FACTURA);
-igual('El número de preliminar debe tener máximo 10 caracteres.', paso($SOL, array_merge($tercero, array('num_preliminar' => '12345678901', 'requiere_soporte' => 'NO'))), 'número de preliminar de 11 caracteres: error');
-$fac = array_merge($tercero, array('num_preliminar' => 'P-1', 'valor_total' => '1000000', 'fecha_factura' => $hoy, 'proceso_id' => '3',
+igual('El número de preliminar debe ser solo números y tener máximo 10 dígitos.', paso($SOL, array_merge($tercero, array('num_preliminar' => '12345678901', 'requiere_soporte' => 'NO'))), 'número de preliminar de 11 dígitos: error');
+$fac = array_merge($tercero, array('num_preliminar' => '101', 'valor_total' => '1000000', 'fecha_factura' => $hoy, 'proceso_id' => '3',
     'fondo' => 'TARJETA', 'tarjeta_ultimos4' => '4321', 'tarjeta_titular' => 'Ana Pérez', 'tarjeta_banco' => 'Davivienda',
     'centros' => array(array('centro' => 'CC100', 'valor' => '600000'), array('centro' => 'CC200', 'valor' => '400000'))));
 unset($fac['centro_costos']);
@@ -467,7 +468,7 @@ $antFac['centros'][1]['valor'] = '200000';
 igual('', paso($SOL, $antFac), 'anticipo por factura con dos centros de costo');
 igual(array('ANTICIPO', 'ANTICIPO'), array(GasDb::$centros[0]['ETAPA'], GasDb::$centros[1]['ETAPA']), 'el reparto queda en la etapa ANTICIPO');
 paso($GA, array('decision' => 'APROBAR'));
-$legFac = array_merge($tercero, array('num_preliminar' => 'P-2', 'valor_total' => '280000', 'fecha_factura' => $hoy, 'fondo' => 'ROMA',
+$legFac = array_merge($tercero, array('num_preliminar' => '102', 'valor_total' => '280000', 'fecha_factura' => $hoy, 'fondo' => 'ROMA',
     'centros' => array(array('centro' => 'CC200', 'valor' => '280000'))));
 igual('', paso($SOL, $legFac, array('factura_pdf' => archivo('f.pdf'))), 'la legalización tiene su propio reparto');
 igual(array('ANTICIPO', 'ANTICIPO', 'LEGALIZACION'), array_map(function ($c) { return $c['ETAPA']; }, GasDb::$centros), 'se conservan el reparto del anticipo y el de la legalización');
@@ -481,7 +482,7 @@ nueva('COTIZACION', '1000', array(
     array('APROBAR', 'ROL', 5, 'SIEMPRE'),
     array('PAGAR', 'ROL', 7, 'ANTICIPO_NO'),
 ), array('REQUIERE_SOPORTE_PAGO' => 0, 'PROCESO_ID' => 3, 'DESCRIPCION' => 'Compra', 'REQUIERE_ANTICIPO' => null));
-$leg = array_merge($tercero, array('requiere_anticipo' => 'NO', 'num_preliminar' => 'P-9', 'valor_total' => '500.000', 'fecha_factura' => $hoy,
+$leg = array_merge($tercero, array('requiere_anticipo' => 'NO', 'num_preliminar' => '109', 'valor_total' => '500.000', 'fecha_factura' => $hoy,
     'fondo' => 'NOTA', 'fondo_numero' => 'N-1', 'centros' => array(array('centro' => 'CC200', 'valor' => '200000'), array('centro' => 'CC300', 'valor' => '300000'))));
 unset($leg['centro_costos']);
 igual('', paso($SOL, $leg, array('factura_pdf' => archivo('f.pdf'))), 'legaliza con dos centros de costo');
@@ -608,6 +609,17 @@ igual(false, GasSolicitudModel::puedeVer(array('ID' => 1, 'USUARIO_ID' => 10, 'O
 igual(true, GasSolicitudModel::puedeVer(array('ID' => 1, 'USUARIO_ID' => 10, 'OFICINA_VENTAS' => 'OF1', 'pasos' => array()), $GA2), 'el gerente de la misma sede sí');
 igual(true, GasSolicitudModel::puedeVer(array('ID' => 1, 'USUARIO_ID' => 10, 'OFICINA_VENTAS' => 'OF1', 'pasos' => array()), $ADM), 'el administrador total ve todas');
 igual('', paso($GA, array('decision' => 'APROBAR')), 'el gerente de la misma sede aprueba');
+
+echo "Corregir tras una devolución: la factura nueva reemplaza a la anterior\n";
+nueva('FACTURA', '2000', $FLUJO_FACTURA);
+$fac2 = array_merge($fac, array('requiere_soporte' => 'NO', 'fondo' => 'ROMA', 'tarjeta_ultimos4' => ''));
+paso($SOL, $fac2, $f);
+paso($GA, array('decision' => 'APROBAR'));
+paso($CONT, array('decision' => 'DEVOLVER', 'comentario' => 'esa factura no corresponde'));
+GasDb::$log = array();
+igual('', paso($SOL, $fac2, array('factura_pdf' => archivo('nueva.pdf'))), 'el solicitante adjunta otra factura');
+$borra = array_filter(GasDb::$log, function ($q) { return strpos($q, "DELETE FROM T_GAS_ARCHIVOS WHERE SOLICITUD_ID = 1 AND CATEGORIA = 'FACTURA'") !== false; });
+igual(1, count($borra), 'se borra el registro de la factura anterior');
 
 echo $fallos ? "\n$fallos prueba(s) fallaron\n" : "\nTodo bien\n";
 exit($fallos ? 1 : 0);

@@ -148,7 +148,7 @@ flowchart TD
   - Gerencia ve los mismos avisos en el detalle para aprobar o devolver.
 - **Anticipo por factura:** el valor del anticipo se reparte entre uno o más **centros de costo** (la suma = valor del anticipo).
 - **Cargo** en el formato de solicitud de viáticos: es el **nombre del rol** del solicitante (no se edita).
-- **Legalización con factura:** además del número de preliminar (**máximo 10 caracteres**), la **fecha de factura**, el valor y la factura en PDF, se indica:
+- **Legalización con factura:** además del número de preliminar (**solo números, máximo 10 dígitos**), la **fecha de factura**, el valor y la factura en PDF, se indica:
   - **de dónde sale el pago**: la empresa por defecto (**Roma** en la org. 2000, **MULTIDROGAS** en la 1000; `GasConfig::$NOMBRE_EMPRESA`), **Fondo** o **Nota** (con su número) o **Tarjeta** (con los **últimos 4 dígitos**, el **titular** y el **banco**). Tesorería lo ve al pagar;
   - **centros de costo**: el valor de la factura se reparte entre uno o más centros (botón **«+ Agregar centro de costo»**); la suma debe ser igual al valor de la factura. Se guarda en `T_GAS_CENTROS_SOLICITUD` (`ETAPA` = `ANTICIPO` o `LEGALIZACION`).
 - Los selects de **centro de costo** usan **Select2** (con buscador).
@@ -204,7 +204,7 @@ Reglas:
 | `MONTAR_PRELIMINAR` («Legalización») | Solicitante | ¿Requiere soporte de pago? (si no se preguntó antes), nº de preliminar, fecha y valor de la factura, reparto por **centros de costo** (uno o más, la suma = valor de la factura), de dónde sale el pago (**Roma** por defecto, **Fondo** o **Nota** con su número, **Tarjeta** con últimos 4 dígitos, titular y banco), tercero, factura PDF, contrato u otro documento (opcional). En viáticos: F-FR-024 / F-FR-0138 + PDF de soportes + comprobante de la transferencia si el saldo es a favor de la empresa |
 | `APROBAR` | Rol (o cualquier administrador, salvo el solicitante) | Aprobar, devolver o rechazar; el comentario es opcional (sirve para anticipos y legalizaciones) |
 | `APROBAR_JEFE` («Aprobación del jefe directo») | El jefe directo del solicitante (responsable `JEFE`) | Solo anticipos por viáticos, antes de Gerencia: aprobar, devolver o rechazar. Condición `JEFE_VIATICOS`. Ver §10 |
-| `CONTABILIZAR` | Rol | Completar el paso o **devolver al solicitante** (motivo obligatorio). Nº de contabilización (empieza por **19 o 17**, máx. 10 dígitos). Si la solicitud ya tiene número, el paso es la **compensación**: el nº de compensación viene por defecto con el de contabilización. Soporte opcional: archivo o pantallazo pegado (Ctrl+V) |
+| `CONTABILIZAR` | Rol | Completar el paso o **devolver al solicitante** (motivo obligatorio). Nº de contabilización (solo números, máx. 10 dígitos). Si la solicitud ya tiene número, el paso es la **compensación**: el nº de compensación viene por defecto con el de contabilización. Soporte opcional: archivo o pantallazo pegado (Ctrl+V) |
 | `PAGAR` | Rol | Completar el paso o **devolver al solicitante** (motivo obligatorio). Nº comprobante ZP, fecha de pago y, **solo si el solicitante indicó que requiere soporte de pago**, el soporte (PDF o imagen; se puede pegar un pantallazo con Ctrl+V) |
 | `PAGAR_SALDO` («Devolver saldo al empleado») | Rol (Tesorería) | Solo flujos de anticipo, con la condición `SALDO_EMPLEADO`, después de la compensación: nº del comprobante, fecha y soporte de la devolución al empleado (obligatorio) |
 

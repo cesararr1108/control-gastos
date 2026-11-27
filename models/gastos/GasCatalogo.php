@@ -71,7 +71,7 @@ class GasCatalogo
             'CONTABILIZAR' => array(
                 'nombre' => 'Contabilizar', 'actor' => 'ROL', 'decide' => false,
                 'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA, self::TIPO_LEG_VIATICOS),
-                'ayuda'  => 'Contabilidad monta el número de contabilización (empieza por 19 o 17, máx. 10 dígitos) y, en la compensación, el número de compensación; puede adjuntar un archivo o pegar un pantallazo (Ctrl+V).',
+                'ayuda'  => 'Contabilidad monta el número de contabilización (solo números, máx. 10 dígitos) y, en la compensación, el número de compensación; puede adjuntar un archivo o pegar un pantallazo (Ctrl+V).',
             ),
             'PAGAR' => array(
                 'nombre' => 'Pagar y montar comprobante', 'actor' => 'ROL', 'decide' => false,
@@ -198,12 +198,12 @@ class GasCatalogo
     }
 
     /**
-     * Número de contabilización válido: solo dígitos, empieza por 19 o por 17 y tiene máximo 10.
+     * Número de contabilización válido: solo dígitos y máximo 10.
      * Es la misma regla de pasos.js (Pasos.RE_CONTABILIZACION).
      */
     public static function contabilizacionValida($num)
     {
-        return is_string($num) && preg_match('/^1[79][0-9]{0,8}$/', $num) === 1;
+        return is_string($num) && preg_match('/^[0-9]{1,10}$/', $num) === 1;
     }
 
     /**

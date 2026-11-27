@@ -69,7 +69,7 @@ foreach (GasCatalogo::acciones() as $k => $a) {
     igual(true, count(array_diff($a['tipos'], $tipos)) === 0, "acción $k usa tipos válidos");
 }
 
-echo "Número de contabilización (19 o 17 + máx. 10 dígitos) y fondos\n";
+echo "Número de contabilización (solo números, máx. 10 dígitos) y fondos\n";
 $m = new ReflectionMethod('GasMotor', 'numeroContabilizacion');
 $m->setAccessible(true);
 $valida = function ($n) use ($m) {
@@ -81,8 +81,8 @@ igual(true,  $valida('1900000001'), 'contabilización de 10 dígitos con 19');
 igual(true,  $valida('1700000001'), 'contabilización de 10 dígitos con 17');
 igual(false, $valida('19000000012'), 'contabilización de 11 dígitos');
 igual(false, $valida('17000000012'), 'contabilización de 11 dígitos con 17');
-igual(false, $valida('2000000001'), 'contabilización que no empieza por 19 ni 17');
-igual(false, $valida('1800000001'), 'contabilización que empieza por 18');
+igual(true,  $valida('2000000001'), 'contabilización que empieza por cualquier dígito');
+igual(true,  $valida('1800000001'), 'contabilización con 18: ya no hay restricción de prefijo');
 igual(false, $valida('19A00'), 'contabilización con letras');
 igual(false, $valida(''), 'contabilización vacía');
 igual(array('ROMA', 'FONDO', 'NOTA', 'TARJETA'), array_keys(GasCatalogo::fondos()), 'fondos: Roma, Fondo, Nota, Tarjeta');
