@@ -386,7 +386,7 @@ class GasMotor
 
         // Anticipo por viáticos: en lugar de la factura se diligencia el formato de legalización.
         if (isset($sol['TIPO_ANTICIPO']) && $sol['TIPO_ANTICIPO'] === 'VIATICOS') {
-            if ($sol['TIPO'] === GasCatalogo::TIPO_FACTURA) {
+            if ($sol['TIPO'] === GasCatalogo::TIPO_LEG_VIATICOS) {
                 // Legalización directa (sin anticipo): aquí se piden también los datos de quien viaja y del viaje.
                 $sol = self::datosViajeSinAnticipo($sol, $in);
             }
@@ -449,7 +449,7 @@ class GasMotor
     }
 
     /**
-     * Legalización de viáticos sin anticipo (solicitud de tipo FACTURA): no hubo paso previo con los datos del
+     * Legalización de viáticos sin anticipo (solicitud de tipo LEG_VIATICOS): no hubo paso previo con los datos del
      * viaje, así que se piden aquí: departamento o proceso, datos de quien viaja (el empleado), motivo y fechas
      * de salida y regreso. El anticipo es cero, por lo que todo lo legalizado es saldo a favor del empleado.
      * Devuelve la solicitud con esos datos ya aplicados (para que la legalización los vea).

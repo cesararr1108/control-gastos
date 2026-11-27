@@ -154,7 +154,7 @@ igual(array('solicitud' => 'F-FR-023', 'legalizacion' => 'F-FR-024'), GasConfig:
 igual(array('solicitud' => 'F-FR-023', 'legalizacion' => 'F-FR-024'), GasConfig::formatosViaticos('3000'), 'otra org.: los de la 2000');
 igual(array('solicitud' => 'F-FR-0137', 'legalizacion' => 'F-FR-0138'), GasConfig::formatosViaticos('1000 '), 'org. con espacios (char(4))');
 igual(true, array_key_exists('SALDO_EMPLEADO', GasCatalogo::condiciones()), 'condición SALDO_EMPLEADO en el catálogo');
-igual(array('ANTICIPO', 'FACTURA'), GasCatalogo::acciones()['PAGAR_SALDO']['tipos'], 'PAGAR_SALDO en anticipo y en legalización sin anticipo');
+igual(array('ANTICIPO', 'LEG_VIATICOS'), GasCatalogo::acciones()['PAGAR_SALDO']['tipos'], 'PAGAR_SALDO en anticipo y en legalización de viáticos sin anticipo');
 
 echo "Jefe directo y legalización sin anticipo\n";
 // Sin base de datos: el modelo del jefe se sustituye por uno que dice que solo el usuario 10 requiere aprobación del jefe.
@@ -164,7 +164,7 @@ if (!class_exists('GasJefesModel', false)) {
         public static function requiereAprobacion($usuarioId) { return (int) $usuarioId === 10; }
     }
 }
-$sinAntViat = array('REQUIERE_ANTICIPO' => 0, 'TIPO_ANTICIPO' => 'VIATICOS', 'USUARIO_ID' => 10, 'SALDO_LEGALIZACION' => '-80000.00');
+$sinAntViat = array('TIPO' => 'ANTICIPO', 'REQUIERE_ANTICIPO' => 1, 'TIPO_ANTICIPO' => 'VIATICOS', 'USUARIO_ID' => 10, 'SALDO_LEGALIZACION' => '-80000.00');
 igual(true,  GasCatalogo::cumpleCondicion('SALDO_EMPLEADO', $sinAntViat), 'SALDO_EMPLEADO también en la legalización sin anticipo');
 igual(true,  GasCatalogo::cumpleCondicion('JEFE_VIATICOS', $sinAntViat), 'JEFE_VIATICOS: viáticos de un rol que requiere jefe');
 igual(false, GasCatalogo::cumpleCondicion('JEFE_VIATICOS', array_merge($sinAntViat, array('USUARIO_ID' => 11))), 'JEFE_VIATICOS: rol sin jefe o exceptuado');
@@ -172,7 +172,9 @@ igual(false, GasCatalogo::cumpleCondicion('JEFE_VIATICOS', array_merge($sinAntVi
 igual(false, GasCatalogo::cumpleCondicion('JEFE_VIATICOS', array('REQUIERE_ANTICIPO' => 0, 'TIPO_ANTICIPO' => null, 'USUARIO_ID' => 10)), 'JEFE_VIATICOS: no aplica a una factura común');
 igual(true,  isset(GasCatalogo::acciones()['APROBAR_JEFE']) && isset(GasCatalogo::responsables()['JEFE']) && isset(GasCatalogo::condiciones()['JEFE_VIATICOS']), 'catálogo: acción, responsable y condición del jefe');
 igual('JEFE', GasCatalogo::acciones()['APROBAR_JEFE']['actor'], 'APROBAR_JEFE lo ejecuta el jefe');
-igual(array('ANTICIPO', 'FACTURA'), GasCatalogo::acciones()['APROBAR_JEFE']['tipos'], 'APROBAR_JEFE: anticipo y legalización sin anticipo (no cotización)');
+igual(array('ANTICIPO'), GasCatalogo::acciones()['APROBAR_JEFE']['tipos'], 'APROBAR_JEFE: solo anticipos');
+igual(false, GasCatalogo::cumpleCondicion('JEFE_VIATICOS', array_merge($sinAntViat, array('TIPO' => 'LEG_VIATICOS', 'REQUIERE_ANTICIPO' => 0))), 'JEFE_VIATICOS: la legalización sin anticipo no pasa por el jefe');
+igual(true, isset(GasCatalogo::tipos()['FACTURA']) && GasCatalogo::tipos()['FACTURA']['nombre'] === 'Factura' && isset(GasCatalogo::tipos()['LEG_VIATICOS']), 'FACTURA sigue y existe LEG_VIATICOS');
 
 echo $fallos ? "\n$fallos prueba(s) fallaron\n" : "\nTodo bien\n";
 exit($fallos ? 1 : 0);

@@ -26,8 +26,9 @@ CREATE TABLE dbo.T_GAS_JEFE_EXCEPCIONES (
 GO
 
 /* 3. El paso «Aprobación del jefe directo» (APROBAR_JEFE, responsable JEFE, condición JEFE_VIATICOS)
-      se agrega justo ANTES de cada aprobación de Gerencia (APROBAR) de los flujos de ANTICIPO y de
-      FACTURA (legalización sin anticipo). La condición lo omite si no es viáticos, si el rol del
+      se agrega justo ANTES de cada aprobación de Gerencia (APROBAR) de los flujos de ANTICIPO (solo el
+      anticipo por viáticos pasa por el jefe; la legalización sin anticipo va directo a Gerencia).
+      La condición lo omite si no es anticipo por viáticos, si el rol del
       solicitante no tiene jefe o si el administrador lo exceptuó. Los flujos que ya tienen el paso no se tocan.
       Si prefieres armarlo a mano: pantalla «Flujos» > Agregar paso > «Aprobación del jefe directo». */
 IF OBJECT_ID('tempdb..#pasos_jefe') IS NOT NULL DROP TABLE #pasos_jefe;
@@ -39,7 +40,7 @@ SELECT p.FLUJO_ID,
   INTO #pasos_jefe
   FROM dbo.T_GAS_FLUJO_PASOS p
   JOIN dbo.T_GAS_FLUJOS f ON f.ID = p.FLUJO_ID
- WHERE f.TIPO IN ('ANTICIPO', 'FACTURA')
+ WHERE f.TIPO = 'ANTICIPO'
    AND EXISTS (SELECT 1 FROM dbo.T_GAS_FLUJO_PASOS x WHERE x.FLUJO_ID = p.FLUJO_ID AND x.ACCION = 'APROBAR')
    AND NOT EXISTS (SELECT 1 FROM dbo.T_GAS_FLUJO_PASOS y WHERE y.FLUJO_ID = p.FLUJO_ID AND y.ACCION = 'APROBAR_JEFE');
 
@@ -63,6 +64,40 @@ SELECT f.ID AS FLUJO_ID, f.TIPO, f.NOMBRE AS FLUJO, p.ORDEN, p.ACCION, p.NOMBRE 
  WHERE f.ID IN (SELECT DISTINCT FLUJO_ID FROM #pasos_jefe)
  ORDER BY f.ID, p.ORDEN;
 DROP TABLE #pasos_jefe;
+GO
+
+/* 3b. Nuevo tipo «LEG_VIATICOS» (legalización de viáticos sin anticipo; FACTURA vuelve a ser la factura de siempre).
+       Se amplía la restricción del tipo, se limpia el paso del jefe que una versión anterior de esta migración
+       pudo agregar a los flujos de FACTURA, y se crea el flujo general de la nueva legalización. */
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_T_GAS_FLUJOS_TIPO')
+  ALTER TABLE dbo.T_GAS_FLUJOS DROP CONSTRAINT CK_T_GAS_FLUJOS_TIPO;
+ALTER TABLE dbo.T_GAS_FLUJOS ADD CONSTRAINT CK_T_GAS_FLUJOS_TIPO CHECK (TIPO IN ('COTIZACION','ANTICIPO','FACTURA','LEG_VIATICOS'));
+GO
+
+DELETE FROM dbo.T_GAS_FLUJO_PASOS WHERE ACCION = 'APROBAR_JEFE'
+   AND FLUJO_ID IN (SELECT ID FROM dbo.T_GAS_FLUJOS WHERE TIPO = 'FACTURA');
+-- renumera los pasos de los flujos de FACTURA (1, 2, 3...) para no dejar huecos
+UPDATE p SET ORDEN = n.NUEVO
+  FROM dbo.T_GAS_FLUJO_PASOS p
+  JOIN (SELECT ID, ROW_NUMBER() OVER (PARTITION BY FLUJO_ID ORDER BY ORDEN) AS NUEVO FROM dbo.T_GAS_FLUJO_PASOS
+         WHERE FLUJO_ID IN (SELECT ID FROM dbo.T_GAS_FLUJOS WHERE TIPO = 'FACTURA')) n ON n.ID = p.ID
+ WHERE p.ORDEN <> n.NUEVO;
+GO
+
+DECLARE @rolGA   int = (SELECT TOP 1 ID FROM dbo.T_ROLES WHERE TITULO LIKE '%GERENCIA%ADMIN%' ORDER BY ID);
+DECLARE @rolCont int = (SELECT TOP 1 ID FROM dbo.T_ROLES WHERE TITULO LIKE '%CONTAB%' ORDER BY ID);
+DECLARE @rolTes  int = (SELECT TOP 1 ID FROM dbo.T_ROLES WHERE TITULO LIKE '%TESOR%' ORDER BY ID);
+DECLARE @f int;
+IF NOT EXISTS (SELECT 1 FROM dbo.T_GAS_FLUJOS WHERE TIPO='LEG_VIATICOS' AND ORGANIZACION_VENTA IS NULL AND NOMBRE='Legalización de viáticos (general)')
+BEGIN
+  INSERT dbo.T_GAS_FLUJOS (TIPO, NOMBRE) VALUES ('LEG_VIATICOS', 'Legalización de viáticos (general)');
+  SET @f = SCOPE_IDENTITY();
+  INSERT dbo.T_GAS_FLUJO_PASOS (FLUJO_ID, ORDEN, ACCION, NOMBRE, RESPONSABLE_TIPO, ROL_ID, CONDICION) VALUES
+    (@f, 1, 'MONTAR_PRELIMINAR', 'Legalización de viáticos', 'SOLICITANTE', NULL,     'SIEMPRE'),
+    (@f, 2, 'APROBAR',           'Aprobar legalización',     'ROL',         @rolGA,   'SIEMPRE'),
+    (@f, 3, 'CONTABILIZAR',      'Contabilizar',             'ROL',         @rolCont, 'SIEMPRE'),
+    (@f, 4, 'PAGAR',             'Pagar y montar comprobante','ROL',        @rolTes,  'SIEMPRE');
+END
 GO
 
 /* 4. La oficina de cada solicitud ya se guardaba en T_GAS_SOLICITUDES.OFICINA_VENTAS (la del usuario);

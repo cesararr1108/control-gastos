@@ -59,10 +59,10 @@ class GasSolicitudModel
 
         GasDb::begin();
         try {
-            // FACTURA = legalización directa sin anticipo: solo de viáticos (se legaliza con el formato de
-            // legalización de viáticos, con anticipo en cero). ANTICIPO siempre tiene anticipo; COTIZACION lo decide en el flujo.
-            $reqAnt = $tipo === GasCatalogo::TIPO_FACTURA ? '0' : ($tipo === GasCatalogo::TIPO_ANTICIPO ? '1' : 'NULL');
-            $viat   = $tipo === GasCatalogo::TIPO_FACTURA;
+            // FACTURA y LEG_VIATICOS nunca tienen anticipo (LEG_VIATICOS se legaliza con el formato de viáticos y
+            // anticipo en cero); ANTICIPO siempre; COTIZACION se decide en el flujo.
+            $viat   = $tipo === GasCatalogo::TIPO_LEG_VIATICOS;
+            $reqAnt = ($tipo === GasCatalogo::TIPO_FACTURA || $viat) ? '0' : ($tipo === GasCatalogo::TIPO_ANTICIPO ? '1' : 'NULL');
             $id = GasDb::insert(
                 'INSERT INTO T_GAS_SOLICITUDES (TIPO, FLUJO_ID, USUARIO_ID, ORGANIZACION_VENTA, OFICINA_VENTAS, ID_DPTO, REQUIERE_ANTICIPO, TIPO_ANTICIPO, VALOR_ANTICIPO) VALUES ('
                 . GasDb::str($tipo) . ', ' . (int) $flujo['ID'] . ', ' . (int) $u['id'] . ', ' . GasDb::str($u['org']) . ', '

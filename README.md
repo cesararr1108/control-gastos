@@ -30,8 +30,8 @@ tests/motor.php                Flujos completos con una base de datos simulada
    empleado y el paso «Devolver saldo al empleado» en los flujos de anticipo).
    Si vienes de una versión con FTP/push, ejecuta además `database/migracion_ftp_tarjeta_push.sql`.
    Para la aprobación del jefe directo, la oficina en toda solicitud y la legalización sin anticipo (solo viáticos), ejecuta
-   `database/migracion_jefe_oficina.sql` (crea `T_GAS_JEFE_EXCEPCIONES` y agrega el paso del jefe a los flujos de anticipo y de
-   legalización sin anticipo; usa la tabla de la empresa `T_ROLES_JEFES_DIRECTOS`).
+   `database/migracion_jefe_oficina.sql` (crea `T_GAS_JEFE_EXCEPCIONES` y agrega el paso del jefe a los flujos de anticipo, crea el tipo
+   «Legalización de viáticos sin anticipo» (`LEG_VIATICOS`) y su flujo general; usa la tabla de la empresa `T_ROLES_JEFES_DIRECTOS`).
 3. **Conexión:** `GasDb` usa la función que ya tienes: `conectar()` de `models/funciones.php` (se configura en
    `GasConfig::$FUNCIONES_CONEXION` y `GasConfig::ARCHIVO_CONEXION`). Si devuelve el enlace de `mssql_connect`, se usa;
    si no devuelve nada, se usa la última conexión abierta.

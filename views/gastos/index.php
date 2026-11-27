@@ -56,7 +56,8 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
       <option value="">Todos los tipos</option>
       <option value="COTIZACION">Cotización</option>
       <option value="ANTICIPO">Anticipo</option>
-      <option value="FACTURA">Legalización sin anticipo (viáticos)</option>
+      <option value="FACTURA">Factura</option>
+      <option value="LEG_VIATICOS">Legalización de viáticos sin anticipo</option>
     </select>
   </div>
 </form>

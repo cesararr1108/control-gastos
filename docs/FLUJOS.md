@@ -9,7 +9,7 @@ pantalla **Flujos** sin tocar código.
 
 | Concepto | Qué es |
 |---|---|
-| **Tipo de flujo** | `COTIZACION`, `ANTICIPO` o `FACTURA` (en pantalla: **Legalización sin anticipo**, solo de viáticos). Cada tipo tiene sus propios pasos y son independientes entre sí. |
+| **Tipo de flujo** | `COTIZACION`, `ANTICIPO`, `FACTURA` o `LEG_VIATICOS` (legalización de viáticos sin anticipo). Cada tipo tiene sus propios pasos y son independientes entre sí. |
 | **Paso** | Una acción con un responsable y una condición. Se ejecuta en orden. |
 | **Acción** | Qué hace el paso (subir cotizaciones, aprobar, contabilizar…). Define el formulario que se muestra. |
 | **Responsable** | Quién ejecuta el paso: **el solicitante**, **un rol** (`T_ROLES`) o **un usuario específico**. |
@@ -22,7 +22,7 @@ pantalla **Flujos** sin tocar código.
 | Quién | Qué hace |
 |---|---|
 | **Solicitante** (cualquier usuario, departamento o rol) | Crea la solicitud, sube cotizaciones, define el anticipo y monta el preliminar. |
-| **Jefe directo** | Solo viáticos: aprueba antes que Gerencia administrativa (ver §10). Sale de la tabla `T_ROLES_JEFES_DIRECTOS`. |
+| **Jefe directo** | Solo anticipos por viáticos: aprueba antes que Gerencia administrativa (ver §10). Sale de la tabla `T_ROLES_JEFES_DIRECTOS`. |
 | **Gerencia administrativa (GA)** | Autoriza cotizaciones y aprueba anticipos y preliminares. Solo ve y aprueba las solicitudes **de su oficina**. Si el solicitante es un GA, **se aprueba él mismo** (o un administrador rol 1). |
 | **Contabilidad** | Contabiliza: monta el número de contabilización y, si aplica, la causación de compensación (consolidación anticipo vs. factura legalizada). Puede **devolver** la solicitud al solicitante. |
 | **Tesorería** | Paga: monta el número de comprobante ZP, la fecha de pago y el comprobante en PDF. Cierra la solicitud. Puede **devolver** la solicitud al solicitante. |
@@ -156,30 +156,26 @@ flowchart TD
 
 Los valores (tope y tasa de retefuente, días de plazo) se configuran en `GasConfig`.
 
-## 4. Legalización sin anticipo (tipo FACTURA) — solo viáticos
+## 4. Legalización de viáticos sin anticipo (tipo LEG_VIATICOS)
 
-Es la legalización directa de un viaje que ya se hizo, **sin haber pedido anticipo**. Solo sirve para viáticos y se
+Es un tipo aparte de «Factura» (que sigue igual). Es la legalización directa de un viaje que ya se hizo, **sin haber pedido anticipo**. Solo sirve para viáticos y se
 legaliza con el **formato de legalización de viáticos** (F-FR-024 / F-FR-0138, ver §3); el anticipo es cero, así que
-todo lo legalizado queda como **saldo a favor del empleado**. Sigue el flujo normal de la legalización de viáticos.
+todo lo legalizado queda como **saldo a favor del empleado**. **No pasa por el jefe directo: va directo a Gerencia administrativa.**
 
 ```mermaid
 flowchart TD
-    A["1. Solicitante<br/>Legalización de viáticos (F-FR-024 / F-FR-0138)<br/>+ quién viajó, motivo y fechas del viaje"] --> J
-    J{"2. Jefe directo<br/>(si su rol lo requiere)"}
-    J -- Rechaza --> X([Rechazada])
-    J -- Aprueba / no aplica --> B
-    B{"3. GA<br/>Aprueba la legalización"}
-    B -- Rechaza --> X
+    A["1. Solicitante<br/>Legalización de viáticos (F-FR-024 / F-FR-0138)<br/>+ quién viajó, motivo y fechas del viaje"] --> B
+    B{"2. GA<br/>Aprueba la legalización"}
+    B -- Rechaza --> X([Rechazada])
     B -- Aprueba --> C
-    C["4. Contabilidad<br/>Contabiliza"] --> D
-    D["5. Tesorería<br/>Paga al empleado + comprobante ZP"] --> Z([Finalizada])
+    C["3. Contabilidad<br/>Contabiliza"] --> D
+    D["4. Tesorería<br/>Paga al empleado + comprobante ZP"] --> Z([Finalizada])
 ```
 
 - Al crearla, el solicitante elige la **oficina** (como en toda solicitud).
 - Además del formato, el solicitante registra sus datos (nombre, C.C., celular, correo), el **motivo y lugar del viaje**,
   las **fechas de salida y regreso** (el viaje ya debe haber comenzado) y el departamento o proceso.
-- Las solicitudes de factura que ya estaban en curso antes de este cambio siguen con la legalización por factura.
-- El paso «Aprobación del jefe directo» y los pasos de Contabilidad y Tesorería se configuran en **Flujos**, como en los demás tipos.
+- Los pasos se configuran en **Flujos**, como en los demás tipos.
 
 ## 5. Armar o cambiar un flujo
 
@@ -207,7 +203,7 @@ Reglas:
 | `SOLICITAR_ANTICIPO` | Solicitante | Tipo (factura/viáticos), ¿requiere soporte de pago?, valor o formato de solicitud de anticipo de viáticos (F-FR-023 / F-FR-0137) con el formato impreso y firmado y el finiquito (obligatorios), tercero |
 | `MONTAR_PRELIMINAR` («Legalización») | Solicitante | ¿Requiere soporte de pago? (si no se preguntó antes), nº de preliminar, fecha y valor de la factura, reparto por **centros de costo** (uno o más, la suma = valor de la factura), de dónde sale el pago (**Roma** por defecto, **Fondo** o **Nota** con su número, **Tarjeta** con últimos 4 dígitos, titular y banco), tercero, factura PDF, contrato u otro documento (opcional). En viáticos: F-FR-024 / F-FR-0138 + PDF de soportes + comprobante de la transferencia si el saldo es a favor de la empresa |
 | `APROBAR` | Rol (o cualquier administrador, salvo el solicitante) | Aprobar, devolver o rechazar; el comentario es opcional (sirve para anticipos y legalizaciones) |
-| `APROBAR_JEFE` («Aprobación del jefe directo») | El jefe directo del solicitante (responsable `JEFE`) | Solo viáticos, antes de Gerencia: aprobar, devolver o rechazar. Condición `JEFE_VIATICOS`. Ver §10 |
+| `APROBAR_JEFE` («Aprobación del jefe directo») | El jefe directo del solicitante (responsable `JEFE`) | Solo anticipos por viáticos, antes de Gerencia: aprobar, devolver o rechazar. Condición `JEFE_VIATICOS`. Ver §10 |
 | `CONTABILIZAR` | Rol | Completar el paso o **devolver al solicitante** (motivo obligatorio). Nº de contabilización (empieza por **19 o 17**, máx. 10 dígitos). Si la solicitud ya tiene número, el paso es la **compensación**: el nº de compensación viene por defecto con el de contabilización. Soporte opcional: archivo o pantallazo pegado (Ctrl+V) |
 | `PAGAR` | Rol | Completar el paso o **devolver al solicitante** (motivo obligatorio). Nº comprobante ZP, fecha de pago y, **solo si el solicitante indicó que requiere soporte de pago**, el soporte (PDF o imagen; se puede pegar un pantallazo con Ctrl+V) |
 | `PAGAR_SALDO` («Devolver saldo al empleado») | Rol (Tesorería) | Solo flujos de anticipo, con la condición `SALDO_EMPLEADO`, después de la compensación: nº del comprobante, fecha y soporte de la devolución al empleado (obligatorio) |
@@ -216,7 +212,7 @@ Reglas:
 
 `SIEMPRE`, `ANTICIPO_SI`, `ANTICIPO_NO`, `ANTICIPO_FACTURA`, `ANTICIPO_VIATICOS`, `ANTICIPO_COTIZACION`,
 `SALDO_EMPLEADO` (la legalización de viáticos dejó saldo a favor del empleado; también en la legalización sin anticipo),
-`JEFE_VIATICOS` (viáticos de un solicitante cuyo rol tiene jefe directo y no fue exceptuado por el administrador).
+`JEFE_VIATICOS` (anticipo por viáticos de un solicitante cuyo rol tiene jefe directo y no fue exceptuado por el administrador).
 
 Para agregar una **acción nueva** hay que sumar su entrada en `GasCatalogo::acciones()`, un manejador
 `hNombreAccion()` en `GasMotor` y su formulario en `lib/js/gastos/pasos.js` (`Pasos.FORMS`).
@@ -250,17 +246,17 @@ Además de completar su paso, Contabilidad y Tesorería (también «Devolver sal
 solicitante** (con el motivo, obligatorio), que debe montar todo de nuevo; los pasos posteriores se repiten, así que Gerencia administrativa
 vuelve a aprobar. Se borran el número de contabilización, el de compensación y el pago registrados, para que la nueva vuelta empiece de cero.
 
-## 10. Aprobación del jefe directo (solo viáticos)
+## 10. Aprobación del jefe directo (solo anticipos por viáticos)
 
-Antes de que Gerencia administrativa apruebe un viático (la solicitud del anticipo y su legalización, o la legalización sin anticipo),
-debe aprobarlo el **jefe directo** del solicitante.
+Antes de que Gerencia administrativa apruebe un **anticipo por viáticos** (la solicitud y su legalización), debe aprobarlo el **jefe directo**
+del solicitante. La legalización de viáticos *sin anticipo* no lo necesita.
 
 - Los jefes salen de `T_ROLES_JEFES_DIRECTOS (ID_ROL, ID_ROL_JEFE)`. Un rol puede tener **uno o varios jefes**: a todos les aparece la
   solicitud en «Por atender» y **cualquiera** puede aprobar (el administrador rol 1 puede suplirlos).
 - Por defecto todo rol con jefe requiere esa aprobación. En el menú **Jefes directos** (solo administradores) se desmarcan los roles que
   deben saltársela (tabla `T_GAS_JEFE_EXCEPCIONES`).
 - El paso es `APROBAR_JEFE` (responsable «El jefe directo del solicitante», condición `JEFE_VIATICOS`) y va justo antes de cada
-  aprobación de Gerencia. `database/migracion_jefe_oficina.sql` lo agrega a los flujos de anticipo y de legalización sin anticipo; también se
+  aprobación de Gerencia. `database/migracion_jefe_oficina.sql` lo agrega a los flujos de anticipo; también se
   puede agregar a mano en **Flujos**. Si el rol no tiene jefe, no es viáticos o fue exceptuado, el paso se omite solo.
 - El jefe puede aprobar, **devolver** (vuelve al solicitante) o rechazar.
 

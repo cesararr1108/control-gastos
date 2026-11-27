@@ -12,7 +12,7 @@ if (!$GAS_ADMIN) {
 <div class="mb-5">
   <h1 class="text-xl font-bold text-slate-900">Aprobación del jefe directo (viáticos)</h1>
   <p class="text-sm text-slate-500">
-    En los viáticos, antes de que Gerencia administrativa apruebe, la solicitud pasa por el <b>jefe directo</b> del solicitante, según la tabla
+    En los <b>anticipos por viáticos</b>, antes de que Gerencia administrativa apruebe, la solicitud pasa por el <b>jefe directo</b> del solicitante, según la tabla
     <code>T_ROLES_JEFES_DIRECTOS</code>. Si un rol tiene varios jefes, a todos les aparece la solicitud y <b>cualquiera de ellos</b> puede aprobar.
     Aquí eliges qué roles <b>sí</b> necesitan esa aprobación; desmarca los que quieras que se la salten.
     Solo aplica a los flujos que tengan el paso «Aprobación del jefe directo» (se agrega en <a href="flujos.php" class="font-semibold text-indigo-700 hover:underline">Flujos</a>).

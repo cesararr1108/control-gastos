@@ -11,14 +11,16 @@ class GasCatalogo
     const TIPO_COTIZACION = 'COTIZACION';
     const TIPO_ANTICIPO   = 'ANTICIPO';
     const TIPO_FACTURA    = 'FACTURA';
+    const TIPO_LEG_VIATICOS = 'LEG_VIATICOS'; // legalización de viáticos sin anticipo
 
     public static function tipos()
     {
         return array(
             self::TIPO_COTIZACION => array('nombre' => 'Cotización', 'prefijo' => 'COT'),
             self::TIPO_ANTICIPO   => array('nombre' => 'Anticipo',   'prefijo' => 'ANT'),
-            // Legalización directa, sin anticipo: solo de viáticos (formato de legalización de viáticos).
-            self::TIPO_FACTURA    => array('nombre' => 'Legalización sin anticipo (viáticos)', 'prefijo' => 'FAC'),
+            self::TIPO_FACTURA    => array('nombre' => 'Factura',    'prefijo' => 'FAC'),
+            // Legalización de viáticos sin anticipo (formato de legalización de viáticos; va directo a Gerencia).
+            self::TIPO_LEG_VIATICOS => array('nombre' => 'Legalización de viáticos sin anticipo', 'prefijo' => 'LEV'),
         );
     }
 
@@ -53,32 +55,32 @@ class GasCatalogo
             ),
             'MONTAR_PRELIMINAR' => array(
                 'nombre' => 'Legalización', 'actor' => 'SOLICITANTE', 'decide' => false,
-                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA),
+                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA, self::TIPO_LEG_VIATICOS),
                 'ayuda'  => 'El solicitante legaliza el gasto: registra el número de preliminar, la fecha y el valor de la factura, reparte el valor entre uno o más centros de costo y adjunta la factura en PDF (y, si hay, el contrato u otro soporte). En un anticipo por viáticos, en su lugar diligencia el formato de legalización y sube los soportes en un solo PDF; el sistema calcula el saldo.',
             ),
             'APROBAR' => array(
                 'nombre' => 'Aprobar / rechazar', 'actor' => 'ROL', 'decide' => true,
-                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA),
+                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA, self::TIPO_LEG_VIATICOS),
                 'ayuda'  => 'Aprueba, devuelve o rechaza (el comentario es opcional). Úsalo para aprobar anticipos o legalizaciones.',
             ),
             'APROBAR_JEFE' => array(
                 'nombre' => 'Aprobación del jefe directo', 'actor' => 'JEFE', 'decide' => true,
-                'tipos'  => array(self::TIPO_ANTICIPO, self::TIPO_FACTURA),
-                'ayuda'  => 'Solo viáticos: el jefe directo del solicitante (T_ROLES_JEFES_DIRECTOS) aprueba, devuelve o rechaza antes de Gerencia administrativa. Si el rol tiene varios jefes, cualquiera puede aprobar. Úsalo con la condición «Solo viáticos de un rol que requiere aprobación del jefe».',
+                'tipos'  => array(self::TIPO_ANTICIPO),
+                'ayuda'  => 'Solo anticipos por viáticos: el jefe directo del solicitante (T_ROLES_JEFES_DIRECTOS) aprueba, devuelve o rechaza antes de Gerencia administrativa. Si el rol tiene varios jefes, cualquiera puede aprobar. Úsalo con la condición «Solo viáticos de un rol que requiere aprobación del jefe».',
             ),
             'CONTABILIZAR' => array(
                 'nombre' => 'Contabilizar', 'actor' => 'ROL', 'decide' => false,
-                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA),
+                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA, self::TIPO_LEG_VIATICOS),
                 'ayuda'  => 'Contabilidad monta el número de contabilización (empieza por 19 o 17, máx. 10 dígitos) y, en la compensación, el número de compensación; puede adjuntar un archivo o pegar un pantallazo (Ctrl+V).',
             ),
             'PAGAR' => array(
                 'nombre' => 'Pagar y montar comprobante', 'actor' => 'ROL', 'decide' => false,
-                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA),
+                'tipos'  => array(self::TIPO_COTIZACION, self::TIPO_ANTICIPO, self::TIPO_FACTURA, self::TIPO_LEG_VIATICOS),
                 'ayuda'  => 'Tesorería registra el número de comprobante ZP y la fecha de pago. Si el solicitante indicó que requiere soporte de pago, sube el soporte (PDF o imagen; también puede pegar un pantallazo con Ctrl+V).',
             ),
             'PAGAR_SALDO' => array(
                 'nombre' => 'Devolver saldo al empleado', 'actor' => 'ROL', 'decide' => false,
-                'tipos'  => array(self::TIPO_ANTICIPO, self::TIPO_FACTURA),
+                'tipos'  => array(self::TIPO_ANTICIPO, self::TIPO_LEG_VIATICOS),
                 'ayuda'  => 'Tesorería evidencia que se le devolvió al empleado el saldo a su favor de la legalización de viáticos: número de comprobante, fecha y soporte de la transferencia. Úsalo con la condición «Solo si la legalización deja saldo a favor del empleado», después de la compensación de Contabilidad.',
             ),
         );
@@ -95,7 +97,7 @@ class GasCatalogo
             'ANTICIPO_VIATICOS' => 'Solo si el anticipo es por viáticos',
             'ANTICIPO_COTIZACION' => 'Solo si el anticipo es por cotización',
             'SALDO_EMPLEADO'    => 'Solo si la legalización de viáticos deja saldo a favor del empleado',
-            'JEFE_VIATICOS'     => 'Solo viáticos de un rol que requiere aprobación del jefe directo',
+            'JEFE_VIATICOS'     => 'Solo anticipo por viáticos de un rol que requiere aprobación del jefe directo',
         );
     }
 
@@ -113,8 +115,8 @@ class GasCatalogo
             // Viáticos con o sin anticipo (la legalización sin anticipo es siempre a favor del empleado).
             case 'SALDO_EMPLEADO':      return $tipo === 'VIATICOS' && isset($sol['SALDO_LEGALIZACION'])
                                             && $sol['SALDO_LEGALIZACION'] !== null && round((float) $sol['SALDO_LEGALIZACION'], 2) < 0;
-            // Viáticos (con o sin anticipo) cuyo solicitante tiene jefe directo y su rol no está exceptuado.
-            case 'JEFE_VIATICOS':       return $tipo === 'VIATICOS' && !empty($sol['USUARIO_ID']) && GasJefesModel::requiereAprobacion($sol['USUARIO_ID']);
+            // Solo anticipos por viáticos (no la legalización sin anticipo) cuyo solicitante tiene jefe directo y su rol no está exceptuado.
+            case 'JEFE_VIATICOS':       return $tipo === 'VIATICOS' && isset($sol['TIPO']) && $sol['TIPO'] === self::TIPO_ANTICIPO && !empty($sol['USUARIO_ID']) && GasJefesModel::requiereAprobacion($sol['USUARIO_ID']);
             default:                    return true; // SIEMPRE
         }
     }
