@@ -31,10 +31,14 @@ class GasMotor
             if (!$sol) {
                 throw new GasError('Solicitud no encontrada.');
             }
-            if ($sol['ESTADO'] !== 'EN_CURSO') {
+            if (!in_array($sol['ESTADO'], array('BORRADOR', 'EN_CURSO'), true)) {
                 throw new GasError('La solicitud ya no está en curso.');
             }
-            $paso = GasDb::row("SELECT ID, ORDEN, ACCION, NOMBRE, RESPONSABLE_TIPO, ROL_ID, USUARIO_ID
+            $esBorrador = $sol['ESTADO'] === 'BORRADOR';
+            if ($esBorrador && (int) $sol['USUARIO_ID'] !== (int) $u['id']) {
+                throw new GasError('Solo quien creó el borrador puede enviarlo.');
+            }
+            $paso = GasDb::row("SELECT ID, ORDEN, ACCION, NOMBRE, RESPONSABLE_TIPO, ROL_ID, USUARIO_ID, CONVERT(varchar(23), FECHA_INICIO, 121) AS FECHA_INICIO
                                   FROM T_GAS_SOLICITUD_PASOS WHERE SOLICITUD_ID = " . (int) $solId . " AND ESTADO = 'ACTUAL'");
             if (!$paso) {
                 throw new GasError('La solicitud no tiene un paso en curso.');
@@ -53,12 +57,20 @@ class GasMotor
 
             if ($decision === 'DEVUELTO') {
                 self::devolver($sol, $paso, $u, $comentario);
+                GasLog::registrar($solId, 'DEVUELTO', $paso, $u, $comentario);
             } elseif ($decision === 'RECHAZADO') {
+                GasLog::registrar($solId, 'RECHAZADO', $paso, $u, $comentario);
                 GasDb::query("UPDATE T_GAS_SOLICITUD_PASOS SET ESTADO = 'RECHAZADO', DECISION = 'RECHAZADO', EJECUTADO_POR = " . (int) $u['id']
                     . ', COMENTARIO = ' . GasDb::str($comentario, 500) . ', FECHA_FIN = GETDATE() WHERE ID = ' . (int) $paso['ID']);
                 GasDb::query("UPDATE T_GAS_SOLICITUDES SET ESTADO = 'RECHAZADA', PASO_ACTUAL = NULL, MOTIVO_CIERRE = " . GasDb::str($comentario, 500)
                     . ', FECHA_FIN = GETDATE(), FECHA_MODIFICACION = GETDATE() WHERE ID = ' . (int) $solId);
             } else {
+                if ($esBorrador) {
+                    // Primer envío: recién ahora existe la solicitud (código, fecha y notificación).
+                    self::enviar($sol, $paso);
+                    unset($paso['FECHA_INICIO']);
+                }
+                GasLog::registrar($solId, $esBorrador ? 'ENVIADA' : $decision, $paso, $u, $comentario);
                 GasDb::query("UPDATE T_GAS_SOLICITUD_PASOS SET ESTADO = 'COMPLETADO', DECISION = " . GasDb::str($decision)
                     . ', EJECUTADO_POR = ' . (int) $u['id'] . ', COMENTARIO = ' . GasDb::str($comentario, 500)
                     . ', FECHA_FIN = GETDATE() WHERE ID = ' . (int) $paso['ID']);
@@ -126,18 +138,63 @@ class GasMotor
         GasDb::query('UPDATE T_GAS_SOLICITUDES SET ' . implode(', ', $set) . ' WHERE ID = ' . (int) $solId);
     }
 
-    /** El solicitante cancela mientras la solicitud sigue en curso. */
+    /**
+     * Convierte el borrador en solicitud: estado EN_CURSO, código consecutivo por tipo (COT-000001…, sin huecos
+     * por borradores abandonados) y fecha de creación = fecha de envío. Dentro de la transacción de ejecutar().
+     */
+    private static function enviar($sol, $paso)
+    {
+        $tipos = GasCatalogo::tipos();
+        $pfx   = $tipos[$sol['TIPO']]['prefijo'];
+        $n = (int) GasDb::scalar('SELECT ISNULL(MAX(CAST(SUBSTRING(CODIGO, ' . (strlen($pfx) + 2) . ', 10) AS int)), 0)
+                                    FROM T_GAS_SOLICITUDES WITH (UPDLOCK, HOLDLOCK) WHERE CODIGO LIKE ' . GasDb::str($pfx . '-[0-9]%'));
+        GasDb::query("UPDATE T_GAS_SOLICITUDES SET ESTADO = 'EN_CURSO', CODIGO = " . GasDb::str($pfx . '-' . str_pad($n + 1, 6, '0', STR_PAD_LEFT))
+            . ', FECHA_CREACION = GETDATE(), FECHA_MODIFICACION = GETDATE() WHERE ID = ' . (int) $sol['ID']);
+        // El tiempo que el solicitante tardó llenando el borrador no cuenta como tiempo de respuesta.
+        GasDb::query('UPDATE T_GAS_SOLICITUD_PASOS SET FECHA_INICIO = GETDATE() WHERE ID = ' . (int) $paso['ID']);
+    }
+
+    /**
+     * Descarta un borrador: no deja rastro (ni siquiera como «cancelada»). Borra la solicitud y sus datos,
+     * y los PDF subidos mientras se llenaba. Debe llamarse dentro de una transacción; devuelve las rutas a borrar del disco.
+     */
+    private static function descartarBorrador($solId)
+    {
+        $solId = (int) $solId;
+        $rutas = array();
+        foreach (GasDb::all('SELECT RUTA FROM T_GAS_ARCHIVOS WHERE SOLICITUD_ID = ' . $solId) as $r) {
+            $rutas[] = $r['RUTA'];
+        }
+        foreach (array('T_GAS_COTIZACIONES', 'T_GAS_LEGALIZACION_DETALLE', 'T_GAS_VIATICOS_DETALLE', 'T_GAS_CENTROS_SOLICITUD', 'T_GAS_NOTIFICACIONES',
+                       'T_GAS_SOLICITUD_EVENTOS', 'T_GAS_SOLICITUD_LOG', 'T_GAS_ARCHIVOS', 'T_GAS_SOLICITUD_PASOS') as $t) {
+            GasDb::query("IF OBJECT_ID('dbo.$t') IS NOT NULL DELETE FROM dbo.$t WHERE SOLICITUD_ID = $solId");
+        }
+        GasDb::query('DELETE FROM T_GAS_SOLICITUDES WHERE ID = ' . $solId . " AND ESTADO = 'BORRADOR'");
+        return $rutas;
+    }
+
+    /** El solicitante cancela mientras la solicitud sigue en curso; un borrador simplemente se descarta. */
     public static function cancelar($solId, $u, $motivo)
     {
         $motivo = trim($motivo);
-        if ($motivo === '') {
-            throw new GasError('Indica el motivo de la cancelación.');
-        }
+        $rutas  = array();
         GasDb::begin();
         try {
             $sol = GasSolicitudModel::fila($solId, true);
             if (!$sol) {
                 throw new GasError('Solicitud no encontrada.');
+            }
+            if ($sol['ESTADO'] === 'BORRADOR') {
+                if ((int) $sol['USUARIO_ID'] !== (int) $u['id']) {
+                    throw new GasError('Solo quien creó el borrador puede descartarlo.');
+                }
+                $rutas = self::descartarBorrador($solId);
+                GasDb::commit();
+                GasArchivos::borrar($rutas);
+                return;
+            }
+            if ($motivo === '') {
+                throw new GasError('Indica el motivo de la cancelación.');
             }
             if ((int) $sol['USUARIO_ID'] !== (int) $u['id'] && !(GasSesion::esAdmin($u) && GasSolicitudModel::enMiSede($sol, $u))) {
                 throw new GasError('Solo el solicitante puede cancelar.');
@@ -148,6 +205,7 @@ class GasMotor
             GasDb::query("UPDATE T_GAS_SOLICITUD_PASOS SET ESTADO = 'OMITIDO' WHERE SOLICITUD_ID = " . (int) $solId . " AND ESTADO IN ('ACTUAL','PENDIENTE')");
             GasDb::query("UPDATE T_GAS_SOLICITUDES SET ESTADO = 'CANCELADA', PASO_ACTUAL = NULL, MOTIVO_CIERRE = " . GasDb::str($motivo, 500)
                 . ', FECHA_FIN = GETDATE(), FECHA_MODIFICACION = GETDATE() WHERE ID = ' . (int) $solId);
+            GasLog::registrar($solId, 'CANCELADA', null, $u, $motivo);
             GasDb::commit();
         } catch (Exception $e) {
             GasDb::rollback();
@@ -948,7 +1006,7 @@ class GasMotor
         GasDb::begin();
         try {
             $sol = GasSolicitudModel::fila($solId, true);
-            if (!$sol || $sol['ESTADO'] !== 'EN_CURSO') {
+            if (!$sol || !in_array($sol['ESTADO'], array('BORRADOR', 'EN_CURSO'), true)) {
                 throw new GasError('La solicitud ya no está en curso.');
             }
             $paso = GasDb::row("SELECT ID, ORDEN, ACCION, NOMBRE, RESPONSABLE_TIPO, ROL_ID, USUARIO_ID

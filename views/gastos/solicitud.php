@@ -1,7 +1,7 @@
 <?php
 $GAS_TITULO      = 'Solicitud';
 $GAS_MENU_ACTIVO = 'bandeja';
-$GAS_SCRIPTS     = array('pasos.js', 'solicitud.js');
+$GAS_SCRIPTS     = array('recorrido.js', 'pasos.js', 'solicitud.js');
 require dirname(__FILE__) . '/_cabecera.php';
 $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 ?>

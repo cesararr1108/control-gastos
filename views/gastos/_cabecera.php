@@ -1,7 +1,7 @@
 <?php
 /**
  * Encabezado HTML + menú del módulo.
- * Antes de incluirlo define $GAS_TITULO y, opcionalmente, $GAS_MENU_ACTIVO (bandeja|dashboard|flujos|jefes).
+ * Antes de incluirlo define $GAS_TITULO y, opcionalmente, $GAS_MENU_ACTIVO (bandeja|equipo|dashboard|flujos|jefes).
  *
  * Tema por organización (GasConfig::$TEMAS): se reemplaza la paleta "indigo" de Tailwind, que es la
  * que usan botones, pestañas, enlaces y resaltados, por la del tema. El fondo y el encabezado no cambian.
@@ -20,6 +20,15 @@ $GAS_PALETAS = array(
                         '500' => '#279ca2', '600' => '#1f8187', '700' => '#1b7277', '800' => '#185458', '900' => '#123e41'),
 );
 $GAS_PALETA = isset($GAS_PALETAS[$GAS_TEMA]) ? $GAS_PALETAS[$GAS_TEMA] : null;
+
+// «Mi equipo» solo aparece si el usuario es jefe directo de alguien (T_ROLES_JEFES_DIRECTOS).
+$GAS_TIENE_EQUIPO = false;
+try {
+    require_once dirname(__FILE__) . '/../../models/gastos/GasEquipoModel.php';
+    $GAS_TIENE_EQUIPO = GasEquipoModel::tieneEquipo($GAS_USR);
+} catch (Exception $e) {
+    $GAS_TIENE_EQUIPO = false;
+}
 
 function gasMenuLink($href, $texto, $clave, $activo)
 {
@@ -67,6 +76,7 @@ function gasMenuLink($href, $texto, $clave, $activo)
       </a>
       <nav class="flex items-center gap-1">
         <?php echo gasMenuLink('index.php', 'Solicitudes <span id="badgePendientes" class="ml-1 hidden rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white"></span>', 'bandeja', $GAS_MENU_ACTIVO); ?>
+        <?php if ($GAS_TIENE_EQUIPO) echo gasMenuLink('equipo.php', 'Mi equipo', 'equipo', $GAS_MENU_ACTIVO); ?>
         <?php if ($GAS_ADMIN) echo gasMenuLink('dashboard.php', 'Dashboard', 'dashboard', $GAS_MENU_ACTIVO); ?>
         <?php if ($GAS_ADMIN) echo gasMenuLink('flujos.php', 'Flujos', 'flujos', $GAS_MENU_ACTIVO); ?>
         <?php if ($GAS_ADMIN) echo gasMenuLink('jefes.php', 'Jefes directos', 'jefes', $GAS_MENU_ACTIVO); ?>

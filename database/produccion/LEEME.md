@@ -10,6 +10,8 @@ Ejecutar en este orden (SSMS, conectado a la base indicada):
 
 ## Detalles importantes
 
+- **Borradores, registro de actividad y días hábiles:** después del paso 1 ejecuta `database/migracion_borradores_log_equipo.sql` (estado BORRADOR, tabla `T_GAS_SOLICITUD_LOG` y la función `FN_GAS_MIN_HABILES`, que usa `T_FESTIVOS.FECHA`). Mantén `T_FESTIVOS` al día cada año. Programa `database/limpiar_borradores.sql` como tarea del Agente SQL para borrar borradores abandonados.
+
 - **Jefe directo (viáticos):** la tabla `T_ROLES_JEFES_DIRECTOS` (`ID_ROL`, `ID_ROL_JEFE`) debe tener los jefes de cada rol. Si los flujos de calidad ya tienen el paso «Aprobación del jefe directo» (se agrega con `database/migracion_jefe_oficina.sql` o desde la pantalla Flujos), el paso 3 lo copia a producción; si no, ejecuta esa migración en producción después del paso 3.
 
 - **Los IDs no se copian.** `ROL_ID` y `USUARIO_ID` pueden ser distintos en producción; el script generado busca el rol por `T_ROLES.TITULO` y el usuario por `T_USUARIOS.EMAIL`. Al final del paso 3 hay una consulta que lista los pasos que quedaron sin responsable (si el rol/usuario no existe con ese título/email); asígnalos desde la pantalla **Flujos**.

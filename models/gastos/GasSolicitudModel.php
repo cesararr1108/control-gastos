@@ -36,8 +36,11 @@ class GasSolicitudModel
     }
 
     /**
-     * Crea una solicitud del tipo indicado con el flujo elegido (o el único disponible para la
-     * organización del usuario) y deja el primer paso en curso. Devuelve el ID.
+     * Crea un BORRADOR del tipo indicado con el flujo elegido (o el único disponible para la organización
+     * del usuario) y deja el primer paso listo para llenar. Devuelve el ID.
+     * El borrador no tiene código, no notifica a nadie y solo lo ve su dueño: la solicitud «nace» cuando el
+     * solicitante completa el primer paso y la envía (GasMotor::ejecutar → enviar). Si lo abandona o lo
+     * descarta no queda ninguna solicitud cancelada.
      */
     public static function crear($tipo, $u, $flujoId = null, $oficina = null)
     {
@@ -64,12 +67,10 @@ class GasSolicitudModel
             $viat   = $tipo === GasCatalogo::TIPO_LEG_VIATICOS;
             $reqAnt = ($tipo === GasCatalogo::TIPO_FACTURA || $viat) ? '0' : ($tipo === GasCatalogo::TIPO_ANTICIPO ? '1' : 'NULL');
             $id = GasDb::insert(
-                'INSERT INTO T_GAS_SOLICITUDES (TIPO, FLUJO_ID, USUARIO_ID, ORGANIZACION_VENTA, OFICINA_VENTAS, ID_DPTO, REQUIERE_ANTICIPO, TIPO_ANTICIPO, VALOR_ANTICIPO) VALUES ('
+                'INSERT INTO T_GAS_SOLICITUDES (ESTADO, TIPO, FLUJO_ID, USUARIO_ID, ORGANIZACION_VENTA, OFICINA_VENTAS, ID_DPTO, REQUIERE_ANTICIPO, TIPO_ANTICIPO, VALOR_ANTICIPO) VALUES (\'BORRADOR\', '
                 . GasDb::str($tipo) . ', ' . (int) $flujo['ID'] . ', ' . (int) $u['id'] . ', ' . GasDb::str($u['org']) . ', '
                 . GasDb::str($oficina) . ', ' . GasDb::int($u['dpto']) . ', ' . $reqAnt . ', ' . ($viat ? "'VIATICOS', 0" : 'NULL, NULL') . ')'
             );
-            GasDb::query('UPDATE T_GAS_SOLICITUDES SET CODIGO = ' . GasDb::str($tipos[$tipo]['prefijo'] . '-' . str_pad($id, 6, '0', STR_PAD_LEFT)) . ' WHERE ID = ' . $id);
-
             // Copia de los pasos: la solicitud queda inmune a cambios posteriores del flujo.
             foreach ($flujo['pasos'] as $p) {
                 GasDb::query(
@@ -85,7 +86,6 @@ class GasSolicitudModel
             GasDb::rollback();
             throw $e;
         }
-        GasNotificaciones::solicitud($id, $u['id']);
         return $id;
     }
 
@@ -250,12 +250,19 @@ class GasSolicitudModel
      */
     public static function puedeVer($sol, $u)
     {
+        if ($sol['ESTADO'] === 'BORRADOR') {
+            return (int) $sol['USUARIO_ID'] === (int) $u['id'];
+        }
         // Solicitante, administradores y gerentes (el historial les muestra todo; actuar sigue limitado a su sede) y
         // el jefe directo del solicitante (cada jefe ve lo suyo y lo de sus subordinados).
         if ((int) $sol['USUARIO_ID'] === (int) $u['id'] || GasSesion::esAdmin($u) || GasJefesModel::esJefeDe($u, $sol)) {
             return true;
         }
         if ((int) GasDb::scalar('SELECT COUNT(*) FROM T_GAS_SOLICITUD_EVENTOS WHERE SOLICITUD_ID = ' . (int) $sol['ID'] . ' AND USUARIO_ID = ' . (int) $u['id']) > 0) {
+            return true;
+        }
+        // El jefe de área ve las solicitudes en las que intervino alguien de su equipo.
+        if (GasEquipoModel::intervinoEquipo($u, $sol['ID'])) {
             return true;
         }
         $pasos = isset($sol['pasos']) ? $sol['pasos'] : GasDb::all(
@@ -360,6 +367,74 @@ class GasSolicitudModel
         return 'su.ROLES_ID IN (SELECT jd.ID_ROL FROM T_ROLES_JEFES_DIRECTOS jd WHERE jd.ID_ROL_JEFE = ' . (int) $rolId . ')';
     }
 
+    /** Pasos (ACCION) que cuentan para cada columna «quién intervino» del historial. */
+    private static $AREAS_QUIEN = array(
+        'JEFE'         => array('APROBAR_JEFE'),
+        'CONTABILIDAD' => array('CONTABILIZAR'),
+        'TESORERIA'    => array('PAGAR', 'PAGAR_SALDO'),
+    );
+
+    private static $columnasQuien = array();
+
+    /**
+     * Columnas «quién intervino» que el usuario puede ver. Administradores y Gerencia: Jefe directo (ventas, solo
+     * viáticos), Contabilidad y Tesorería. Un usuario de Contabilidad solo ve la de Contabilidad; uno de Tesorería, la
+     * de Tesorería; los demás ninguna (solo ven «Mi intervención»). Se aplica en el servidor: lo que no puede ver no se envía.
+     */
+    public static function columnasQuien($u)
+    {
+        $k = (int) $u['id'];
+        if (!isset(self::$columnasQuien[$k])) {
+            $cols = array();
+            if (GasSesion::esAdmin($u)) {
+                $cols = array_keys(self::$AREAS_QUIEN);
+            } else {
+                foreach (array('CONTABILIDAD', 'TESORERIA') as $a) {
+                    $acc = implode(',', array_map(array('GasDb', 'str'), self::$AREAS_QUIEN[$a]));
+                    if ((int) GasDb::scalar("SELECT COUNT(*) FROM T_GAS_FLUJO_PASOS WHERE RESPONSABLE_TIPO = 'ROL' AND ROL_ID = " . (int) $u['rolId'] . " AND ACCION IN ($acc)") > 0) {
+                        $cols[] = $a;
+                    }
+                }
+            }
+            self::$columnasQuien[$k] = $cols;
+        }
+        return self::$columnasQuien[$k];
+    }
+
+    /**
+     * SQL de las columnas «quién intervino»: una subconsulta por área visible (QUIEN_<AREA>) y MI_INTERVENCION
+     * (lo que el usuario hizo en la solicitud). Empieza con coma; alias s = solicitud.
+     */
+    private static function sqlQuien($u)
+    {
+        $sql = '';
+        foreach (self::columnasQuien($u) as $a) {
+            $acc = implode(',', array_map(array('GasDb', 'str'), self::$AREAS_QUIEN[$a]));
+            $sql .= ", (SELECT TOP 1 LTRIM(RTRIM(qu.NOMBRES)) + ' ' + LTRIM(RTRIM(qu.APELLIDOS)) FROM T_GAS_SOLICITUD_PASOS qp
+                         JOIN T_USUARIOS qu ON qu.ID = qp.EJECUTADO_POR
+                        WHERE qp.SOLICITUD_ID = s.ID AND qp.ACCION IN ($acc) AND qp.ESTADO IN ('COMPLETADO','RECHAZADO')
+                        ORDER BY qp.ORDEN DESC) AS QUIEN_$a";
+        }
+        // El CAST a varchar es necesario: FOR XML devuelve nvarchar(max) y mssql_ (DB-Library) no lo soporta.
+        $sql .= ", CAST(STUFF((SELECT '; ' + mp.NOMBRE FROM T_GAS_SOLICITUD_PASOS mp WHERE mp.SOLICITUD_ID = s.ID AND mp.EJECUTADO_POR = " . (int) $u['id']
+              . " AND mp.ESTADO IN ('COMPLETADO','RECHAZADO') ORDER BY mp.ORDEN FOR XML PATH('')), 1, 2, '') AS varchar(400)) AS MI_PASOS";
+        return $sql;
+    }
+
+    /** Texto de «Mi intervención» a partir de la fila (solicitó y/o los pasos que el usuario ejecutó). */
+    private static function miIntervencion(&$row, $u)
+    {
+        $partes = array();
+        if ((int) $row['SOLICITANTE_ID'] === (int) $u['id']) {
+            $partes[] = 'Solicitó';
+        }
+        if (!empty($row['MI_PASOS'])) {
+            $partes[] = $row['MI_PASOS'];
+        }
+        $row['MI_INTERVENCION'] = implode(' · ', $partes);
+        unset($row['MI_PASOS'], $row['SOLICITANTE_ID']);
+    }
+
     /**
      * Listado paginado.
      * $vista: 'pendientes' (me toca actuar) | 'mias' | 'historial' (filtra por fechas: los administradores
@@ -372,6 +447,9 @@ class GasSolicitudModel
         $uid = (int) $u['id'];
         $rid = (int) $u['rolId'];
         $w   = array('1 = 1');
+
+        // Los borradores solo los ve su dueño (vista «borradores»); no cuentan en ninguna otra lista.
+        $w[] = $vista === 'borradores' ? "s.ESTADO = 'BORRADOR' AND s.USUARIO_ID = $uid" : "s.ESTADO <> 'BORRADOR'";
 
         // Una tarjeta del resumen cuenta sobre todas las solicitudes (administradores) o sobre las propias.
         if (!empty($f['tarjeta'])) {
@@ -391,6 +469,8 @@ class GasSolicitudModel
                     $w[] = self::condicionParticipo($uid) . ' OR ' . self::condicionSubordinados($rid);
                     $w[count($w) - 1] = '(' . $w[count($w) - 1] . ')';
                 }
+                break;
+            case 'borradores':
                 break;
             case 'todas':
                 if (!GasSesion::esAdmin($u)) {
@@ -417,12 +497,17 @@ class GasSolicitudModel
                     CONVERT(varchar(19), s.FECHA_MODIFICACION, 120) AS FECHA_MODIFICACION,
                     DATEDIFF(MINUTE, s.FECHA_MODIFICACION, GETDATE()) AS MIN_DESDE_CAMBIO,
                     LTRIM(RTRIM(su.NOMBRES)) + ' ' + LTRIM(RTRIM(su.APELLIDOS)) AS SOLICITANTE,
-                    ps.NOMBRE AS PASO_NOMBRE, ps.RESPONSABLE_TIPO AS PASO_RESP_TIPO, pr.TITULO AS PASO_ROL
+                    ps.NOMBRE AS PASO_NOMBRE, ps.RESPONSABLE_TIPO AS PASO_RESP_TIPO, pr.TITULO AS PASO_ROL, s.USUARIO_ID AS SOLICITANTE_ID"
+                    . self::sqlQuien($u) . "
                $from WHERE $where
               ORDER BY " . ($vista === 'pendientes' ? 's.FECHA_MODIFICACION DESC, ' : '') . "s.ID DESC
              OFFSET " . (($pagina - 1) * $porPagina) . " ROWS FETCH NEXT $porPagina ROWS ONLY"
         );
-        return array('filas' => $rows, 'total' => $total, 'pagina' => $pagina, 'paginas' => $paginas, 'porPagina' => $porPagina);
+        foreach ($rows as $i => $r) {
+            self::miIntervencion($rows[$i], $u);
+        }
+        return array('filas' => $rows, 'total' => $total, 'pagina' => $pagina, 'paginas' => $paginas, 'porPagina' => $porPagina,
+                     'columnas' => self::columnasQuien($u));
     }
 
     /**
@@ -466,6 +551,12 @@ class GasSolicitudModel
         return (int) GasDb::scalar("SELECT COUNT(*) FROM T_GAS_SOLICITUDES WHERE ESTADO = 'EN_CURSO' AND USUARIO_ID = " . (int) $u['id']);
     }
 
+    /** Cuántos borradores tiene el usuario (insignia de la pestaña «Borradores»). */
+    public static function contarBorradores($u)
+    {
+        return (int) GasDb::scalar("SELECT COUNT(*) FROM T_GAS_SOLICITUDES WHERE ESTADO = 'BORRADOR' AND USUARIO_ID = " . (int) $u['id']);
+    }
+
     /**
      * Tarjetas de resumen. Los administradores ven todas las solicitudes; los demás, las suyas.
      * "Por aprobar", "Contabilidad" y "Tesorería" se cuentan por la ACCION del paso en curso,
@@ -473,7 +564,7 @@ class GasSolicitudModel
      */
     public static function estadisticas($u)
     {
-        $w = GasSesion::esAdmin($u) ? '1 = 1' : 's.USUARIO_ID = ' . (int) $u['id'];
+        $w = (GasSesion::esAdmin($u) ? '1 = 1' : 's.USUARIO_ID = ' . (int) $u['id']) . " AND s.ESTADO <> 'BORRADOR'";
         if (($sede = self::condicionSede($u)) !== null) {
             $w .= ' AND ' . $sede;
         }
@@ -504,6 +595,7 @@ class GasSolicitudModel
     public static function dashboard($f, $u = null)
     {
         $w     = self::filtros(array_intersect_key($f, array_flip(array('desde', 'hasta', 'org', 'estado', 'oficina'))));
+        $w[]   = "s.ESTADO <> 'BORRADOR'";
         if ($u !== null && ($sede = self::condicionSede($u)) !== null) {
             $w[] = $sede;
         }
@@ -520,12 +612,12 @@ class GasSolicitudModel
                                          $from $where GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(s.PROCESO)), ''), 'Sin proceso') ORDER BY CANT DESC"),
             'porRolTipo' => GasDb::all("SELECT $rol AS ROL, s.TIPO, COUNT(*) AS CANT, $valor AS VALOR $from $where GROUP BY $rol, s.TIPO ORDER BY 1, 2"),
             'porEstado'  => GasDb::all("SELECT s.ESTADO, COUNT(*) AS CANT $from $where GROUP BY s.ESTADO"),
-            // Tiempo de respuesta: minutos entre que el paso quedó pendiente y quien lo ejecutó lo resolvió,
+            // Tiempo de respuesta (minutos HÁBILES: sin fines de semana ni festivos, ver FN_GAS_MIN_HABILES): entre que el paso quedó pendiente y quien lo ejecutó lo resolvió,
             // agrupado por el rol de quien lo ejecutó (se excluyen los pasos que el sistema registró solo).
             'tiempos'    => GasDb::all(
                 "SELECT COALESCE(er.TITULO, 'Sin rol') AS ROL, COUNT(*) AS PASOS,
-                        AVG(CAST(DATEDIFF(MINUTE, p.FECHA_INICIO, p.FECHA_FIN) AS float)) AS MIN_PROMEDIO,
-                        MAX(DATEDIFF(MINUTE, p.FECHA_INICIO, p.FECHA_FIN)) AS MIN_MAXIMO
+                        AVG(CAST(dbo.FN_GAS_MIN_HABILES(p.FECHA_INICIO, p.FECHA_FIN) AS float)) AS MIN_PROMEDIO,
+                        MAX(dbo.FN_GAS_MIN_HABILES(p.FECHA_INICIO, p.FECHA_FIN)) AS MIN_MAXIMO
                    FROM T_GAS_SOLICITUDES s
                    JOIN T_GAS_SOLICITUD_PASOS p ON p.SOLICITUD_ID = s.ID
                    JOIN T_USUARIOS eu ON eu.ID = p.EJECUTADO_POR
@@ -556,8 +648,8 @@ class GasSolicitudModel
         $proceso = "COALESCE(NULLIF(LTRIM(RTRIM(s.PROCESO)), ''), 'Sin proceso')";
         return GasDb::all(
             "SELECT $caso AS AREA, $proceso AS PROCESO, COUNT(*) AS PASOS,
-                    AVG(CAST(DATEDIFF(MINUTE, p.FECHA_INICIO, p.FECHA_FIN) AS float)) AS MIN_PROMEDIO,
-                    MAX(DATEDIFF(MINUTE, p.FECHA_INICIO, p.FECHA_FIN)) AS MIN_MAXIMO
+                    AVG(CAST(dbo.FN_GAS_MIN_HABILES(p.FECHA_INICIO, p.FECHA_FIN) AS float)) AS MIN_PROMEDIO,
+                    MAX(dbo.FN_GAS_MIN_HABILES(p.FECHA_INICIO, p.FECHA_FIN)) AS MIN_MAXIMO
                FROM T_GAS_SOLICITUDES s
                JOIN T_GAS_SOLICITUD_PASOS p ON p.SOLICITUD_ID = s.ID
               $where " . ($where ? 'AND' : 'WHERE') . " p.FECHA_INICIO IS NOT NULL AND p.FECHA_FIN IS NOT NULL
@@ -574,11 +666,12 @@ class GasSolicitudModel
     public static function exportar($f, $u)
     {
         $w     = self::filtros($f);
+        $w[]   = "s.ESTADO <> 'BORRADOR'";
         if (!GasSesion::esAdmin($u)) {
             $w[] = '(' . self::condicionParticipo($u['id']) . ' OR ' . self::condicionSubordinados($u['rolId']) . ')';
         }
         $where = $w ? 'WHERE ' . implode(' AND ', $w) : '';
-        return GasDb::all(
+        $rows = GasDb::all(
             "SELECT TOP 20000 s.CODIGO, s.TIPO, fl.NOMBRE AS FLUJO, s.ESTADO, ps.NOMBRE AS PASO_ACTUAL,
                     CASE ps.RESPONSABLE_TIPO WHEN 'SOLICITANTE' THEN 'Solicitante' ELSE pr.TITULO END AS RESPONSABLE_ACTUAL,
                     LTRIM(RTRIM(su.NOMBRES)) + ' ' + LTRIM(RTRIM(su.APELLIDOS)) AS SOLICITANTE, sr.TITULO AS ROL_SOLICITANTE,
@@ -598,10 +691,15 @@ class GasSolicitudModel
                     CONVERT(varchar(10), s.FECHA_PAGO, 120) AS FECHA_PAGO,
                     s.NUM_COMPROBANTE_SALDO, CONVERT(varchar(10), s.FECHA_PAGO_SALDO, 120) AS FECHA_PAGO_SALDO,
                     CONVERT(varchar(19), s.FECHA_CREACION, 120) AS FECHA_CREACION,
-                    CONVERT(varchar(19), s.FECHA_FIN, 120) AS FECHA_FIN, s.MOTIVO_CIERRE
+                    CONVERT(varchar(19), s.FECHA_FIN, 120) AS FECHA_FIN, s.MOTIVO_CIERRE, s.USUARIO_ID AS SOLICITANTE_ID"
+                    . self::sqlQuien($u) . "
                " . self::FROM_LISTA . " $where
               ORDER BY s.ID DESC"
         );
+        foreach ($rows as $i => $r) {
+            self::miIntervencion($rows[$i], $u);
+        }
+        return $rows;
     }
 
     /* ---------------------------------------------------------------- internos */

@@ -62,7 +62,7 @@ CREATE TABLE dbo.T_GAS_SOLICITUDES (
   ORGANIZACION_VENTA   char(4)       NULL,
   OFICINA_VENTAS       char(4)       NULL,
   ID_DPTO              int           NULL,
-  ESTADO               varchar(12)   NOT NULL DEFAULT 'EN_CURSO',  -- EN_CURSO | FINALIZADA | RECHAZADA | CANCELADA
+  ESTADO               varchar(12)   NOT NULL DEFAULT 'EN_CURSO',  -- BORRADOR | EN_CURSO | FINALIZADA | RECHAZADA | CANCELADA
   PASO_ACTUAL          int           NULL,                -- ORDEN del paso en curso
   MOTIVO_CIERRE        varchar(500)  NULL,                -- comentario de rechazo / cancelacion
 
@@ -122,7 +122,7 @@ CREATE TABLE dbo.T_GAS_SOLICITUDES (
   FECHA_MODIFICACION   datetime      NULL,
   FECHA_FIN            datetime      NULL,
   CONSTRAINT PK_T_GAS_SOLICITUDES PRIMARY KEY CLUSTERED (ID),
-  CONSTRAINT CK_T_GAS_SOLICITUDES_ESTADO CHECK (ESTADO IN ('EN_CURSO','FINALIZADA','RECHAZADA','CANCELADA'))
+  CONSTRAINT CK_T_GAS_SOLICITUDES_ESTADO CHECK (ESTADO IN ('BORRADOR','EN_CURSO','FINALIZADA','RECHAZADA','CANCELADA'))
 );
 GO
 /* Instalaciones anteriores: fecha de la factura del preliminar. */

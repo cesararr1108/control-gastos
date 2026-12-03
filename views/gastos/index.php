@@ -1,7 +1,7 @@
 <?php
 $GAS_TITULO      = 'Solicitudes';
 $GAS_MENU_ACTIVO = 'bandeja';
-$GAS_SCRIPTS     = array('bandeja.js');
+$GAS_SCRIPTS     = array('recorrido.js', 'bandeja.js');
 require dirname(__FILE__) . '/_cabecera.php';
 $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500';
 ?>
@@ -22,6 +22,7 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
 <div id="tabs" class="mb-4 flex flex-wrap gap-1 border-b border-slate-200 text-sm font-semibold">
   <button data-vista="pendientes" class="tab -mb-px border-b-2 px-4 py-2">Por atender <span id="badgeTabPendientes" class="ml-1 hidden rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white"></span></button>
   <button data-vista="mias" class="tab -mb-px border-b-2 px-4 py-2">Mis solicitudes <span id="badgeTabMias" class="ml-1 hidden rounded-full bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white"></span></button>
+  <button data-vista="borradores" class="tab -mb-px border-b-2 px-4 py-2">Borradores <span id="badgeTabBorradores" class="ml-1 hidden rounded-full bg-slate-500 px-2 py-0.5 text-xs font-bold text-white"></span></button>
   <!-- Historial: administradores y gerentes ven todas; los demás, las propias, las de sus subordinados y aquellas en las que intervinieron -->
   <button data-vista="historial" class="tab -mb-px border-b-2 px-4 py-2">Historial</button>
 </div>
@@ -64,18 +65,7 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
 
 <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
   <table class="min-w-full text-sm">
-    <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-      <tr>
-        <th class="px-4 py-3">Código</th>
-        <th class="px-4 py-3">Tercero</th>
-        <th class="px-4 py-3">Oficina</th>
-        <th class="px-4 py-3">Proceso</th>
-        <th class="px-4 py-3 text-right">Valor</th>
-        <th class="px-4 py-3">Estado</th>
-        <th class="px-4 py-3">Paso actual</th>
-        <th class="px-4 py-3">Creada</th>
-      </tr>
-    </thead>
+    <thead id="cabeza" class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"></thead>
     <tbody id="filas" class="divide-y divide-slate-100"></tbody>
   </table>
   <p id="vacio" class="hidden p-8 text-center text-sm text-slate-500">No hay solicitudes para mostrar.</p>

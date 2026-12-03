@@ -273,3 +273,12 @@ del solicitante. La legalización de viáticos *sin anticipo* no lo necesita.
 - **Rechazo:** cierra la solicitud. Si se prefiere "devolver al solicitante para corregir", es un cambio puntual en `GasMotor::ejecutar`.
 - **Soporte de pago:** toda solicitud indica si lo requiere (en el primer paso; en el flujo de factura, en la legalización).
   Lo sube **Tesorería al pagar**, y solo si se respondió «Sí». Las solicitudes antiguas sin respuesta lo muestran como opcional.
+
+## Borradores, recorrido y vista de equipo
+
+- **Borrador:** al elegir el tipo de solicitud se abre un *borrador* (estado `BORRADOR`): sin código, sin notificaciones y visible solo para su dueño en la pestaña **Borradores**. La solicitud se registra —recibe su código consecutivo (`COT-000001`…), pasa a `EN_CURSO` y se avisa a quien sigue— cuando el solicitante completa el primer paso y pulsa **Enviar**. «Descartar borrador» lo borra sin dejar rastro. Los borradores abandonados se limpian con `database/limpiar_borradores.sql` (tarea programada).
+- **Registro de actividad:** `T_GAS_SOLICITUD_LOG` guarda, sin borrarse nunca, cada envío, aprobación, rechazo, devolución y cancelación con su autor y el paso. Las devoluciones reinician los pasos de la solicitud, pero este registro conserva el historial real.
+- **Tiempos en días hábiles:** `dbo.FN_GAS_MIN_HABILES` no cuenta sábados, domingos ni los festivos de `T_FESTIVOS.FECHA`. Se usa en el dashboard, el recorrido y la vista de equipo. Hay que mantener `T_FESTIVOS` al día cada año.
+- **Historial con «quién intervino»:** administradores y Gerencia ven quién atendió en Jefe directo (ventas, solo viáticos), Contabilidad y Tesorería; un usuario de Contabilidad o Tesorería ve solo su área; los demás ven únicamente «Mi intervención». El filtrado se hace en el servidor.
+- **Ver recorrido:** línea de tiempo con quién intervino, cuándo y cuánto tardó cada paso, y qué paso está esperando.
+- **Mi equipo:** cada jefe directo ve a las personas de su área (los roles que lo tienen como jefe en `T_ROLES_JEFES_DIRECTOS`, un solo nivel): solicitudes, pasos atendidos, pendientes y tiempos de respuesta, con el detalle de cada persona.

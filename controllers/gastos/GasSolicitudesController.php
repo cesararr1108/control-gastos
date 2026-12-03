@@ -41,10 +41,41 @@ class GasSolicitudesController
                 $actual = $p;
             }
         }
-        $s['puedeActuar']   = $s['ESTADO'] === 'EN_CURSO' && $actual && GasSolicitudModel::esResponsable($actual, $s, $u);
-        $s['puedeCancelar'] = $s['ESTADO'] === 'EN_CURSO' && ((int) $s['USUARIO_ID'] === (int) $u['id'] || (GasSesion::esAdmin($u) && GasSolicitudModel::enMiSede($s, $u)));
+        $s['puedeActuar']   = in_array($s['ESTADO'], array('BORRADOR', 'EN_CURSO'), true) && $actual && GasSolicitudModel::esResponsable($actual, $s, $u);
+        // Un borrador solo lo descarta su dueño; una solicitud enviada, su dueño o un administrador de la sede.
+        $s['puedeCancelar'] = ($s['ESTADO'] === 'BORRADOR' && (int) $s['USUARIO_ID'] === (int) $u['id'])
+            || ($s['ESTADO'] === 'EN_CURSO' && ((int) $s['USUARIO_ID'] === (int) $u['id'] || (GasSesion::esAdmin($u) && GasSolicitudModel::enMiSede($s, $u))));
         $s['pasoActual']    = $actual;
         return $s;
+    }
+
+    /**
+     * Recorrido de la solicitud para la línea de tiempo: cada acción (quién, cuándo, cuánto tardó en días hábiles),
+     * el paso que está esperando y el tiempo total.
+     */
+    public static function recorrido($u, $in, $files)
+    {
+        $s = GasSolicitudModel::obtener(isset($in['id']) ? $in['id'] : 0);
+        if (!$s) {
+            throw new GasError('Solicitud no encontrada.');
+        }
+        if (!GasSolicitudModel::puedeVer($s, $u)) {
+            throw new GasError('No tienes acceso a esta solicitud.');
+        }
+        $actual = null;
+        foreach ($s['pasos'] as $p) {
+            if ($p['ESTADO'] === 'ACTUAL') {
+                $actual = array('NOMBRE' => $p['NOMBRE'], 'RESPONSABLE' => $p['RESPONSABLE'], 'DESDE' => $p['FECHA_INICIO'],
+                    'MIN_HABILES' => (int) GasDb::scalar('SELECT dbo.FN_GAS_MIN_HABILES(' . GasDb::str($p['FECHA_INICIO']) . ', GETDATE())'));
+            }
+        }
+        $fin = $s['FECHA_FIN'] ? GasDb::str($s['FECHA_FIN']) : 'GETDATE()';
+        return array(
+            'ID' => (int) $s['ID'], 'CODIGO' => $s['CODIGO'], 'TIPO' => $s['TIPO'], 'ESTADO' => $s['ESTADO'], 'SOLICITANTE' => $s['SOLICITANTE'],
+            'FECHA_CREACION' => $s['FECHA_CREACION'], 'FECHA_FIN' => $s['FECHA_FIN'], 'MOTIVO_CIERRE' => $s['MOTIVO_CIERRE'],
+            'TOTAL_MIN_HABILES' => (int) GasDb::scalar('SELECT dbo.FN_GAS_MIN_HABILES(' . GasDb::str($s['FECHA_CREACION']) . ', ' . $fin . ')'),
+            'eventos' => GasLog::recorrido($s['ID']), 'actual' => $actual,
+        );
     }
 
     /** Ejecuta el paso en curso (multipart: campos + PDF). */
@@ -87,6 +118,7 @@ class GasSolicitudesController
     /** Solo el número de pendientes (insignia del menú). */
     public static function contador($u, $in, $files)
     {
-        return array('pendientes' => GasSolicitudModel::contarPendientes($u), 'mias' => GasSolicitudModel::contarMias($u));
+        return array('pendientes' => GasSolicitudModel::contarPendientes($u), 'mias' => GasSolicitudModel::contarMias($u),
+            'borradores' => GasSolicitudModel::contarBorradores($u));
     }
 }
