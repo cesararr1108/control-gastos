@@ -294,9 +294,20 @@ class GasSolicitudModel
      *  estado, tipo, paso (nombre del paso en curso), q (código / NIT / tercero / preliminar / paso),
      *  desde / hasta (AAAA-MM-DD, fecha de creación) y org (organización de venta).
      */
-    private static function filtros($f)
+    private static function filtros($f, $admin = false)
     {
         $w = array();
+        // Persona: el solicitante; los administradores también buscan entre quienes intervinieron en la solicitud.
+        if (!empty($f['persona'])) {
+            $q   = str_replace(array('[', '%', '_'), array('[[]', '[%]', '[_]'), trim($f['persona']));
+            $lit = GasDb::str('%' . $q . '%');
+            $nom = "LTRIM(RTRIM(%s.NOMBRES)) + ' ' + LTRIM(RTRIM(%s.APELLIDOS)) LIKE $lit";
+            $c   = sprintf($nom, 'su', 'su');
+            if ($admin) {
+                $c .= ' OR EXISTS (SELECT 1 FROM T_GAS_SOLICITUD_LOG lg JOIN T_USUARIOS lu ON lu.ID = lg.USUARIO_ID WHERE lg.SOLICITUD_ID = s.ID AND ' . sprintf($nom, 'lu', 'lu') . ')';
+            }
+            $w[] = '(' . $c . ')';
+        }
         if (!empty($f['estado']) && in_array($f['estado'], array('EN_CURSO', 'FINALIZADA', 'RECHAZADA', 'CANCELADA'), true)) {
             $w[] = 's.ESTADO = ' . GasDb::str($f['estado']);
         }
@@ -436,6 +447,24 @@ class GasSolicitudModel
     }
 
     /**
+     * ORDER BY pedido por el usuario (columna y sentido desde una lista cerrada) o '' si no pidió ninguno.
+     * Termina con coma para anteponerlo al desempate por ID.
+     */
+    private static function ordenSql($f, $u)
+    {
+        $map = array('codigo' => 's.ID', 'tercero' => 's.TERCERO_NOMBRE', 'oficina' => 'OFICINA_NOMBRE', 'proceso' => 's.PROCESO',
+                     'valor' => 'COALESCE(s.VALOR_TOTAL, s.VALOR_ANTICIPO)', 'estado' => 's.ESTADO', 'paso' => 'ps.NOMBRE', 'creada' => 's.FECHA_CREACION');
+        foreach (self::columnasQuien($u) as $a) {
+            $map['quien_' . $a] = 'QUIEN_' . $a;
+        }
+        $k = isset($f['orden']) ? (string) $f['orden'] : '';
+        if (!isset($map[$k])) {
+            return '';
+        }
+        return $map[$k] . ' ' . (isset($f['dir']) && strtolower($f['dir']) === 'desc' ? 'DESC' : 'ASC') . ', ';
+    }
+
+    /**
      * Listado paginado.
      * $vista: 'pendientes' (me toca actuar) | 'mias' | 'historial' (filtra por fechas: los administradores
      *         ven todas; los demás, las que solicitaron o en las que intervinieron)
@@ -480,7 +509,7 @@ class GasSolicitudModel
             default: // mias
                 $w[] = "s.USUARIO_ID = $uid";
         }
-        $where = implode(' AND ', array_merge($w, self::filtros($f)));
+        $where = implode(' AND ', array_merge($w, self::filtros($f, GasSesion::esAdmin($u))));
         $from  = self::FROM_LISTA;
 
         $porPagina = max(5, min(50, (int) (isset($f['porPagina']) ? $f['porPagina'] : 15)));
@@ -500,7 +529,7 @@ class GasSolicitudModel
                     ps.NOMBRE AS PASO_NOMBRE, ps.RESPONSABLE_TIPO AS PASO_RESP_TIPO, pr.TITULO AS PASO_ROL, s.USUARIO_ID AS SOLICITANTE_ID"
                     . self::sqlQuien($u) . "
                $from WHERE $where
-              ORDER BY " . ($vista === 'pendientes' ? 's.FECHA_MODIFICACION DESC, ' : '') . "s.ID DESC
+              ORDER BY " . (($ord = self::ordenSql($f, $u)) !== '' ? $ord : ($vista === 'pendientes' ? 's.FECHA_MODIFICACION DESC, ' : '')) . "s.ID DESC
              OFFSET " . (($pagina - 1) * $porPagina) . " ROWS FETCH NEXT $porPagina ROWS ONLY"
         );
         foreach ($rows as $i => $r) {
@@ -665,7 +694,7 @@ class GasSolicitudModel
      */
     public static function exportar($f, $u)
     {
-        $w     = self::filtros($f);
+        $w     = self::filtros($f, GasSesion::esAdmin($u));
         $w[]   = "s.ESTADO <> 'BORRADOR'";
         if (!GasSesion::esAdmin($u)) {
             $w[] = '(' . self::condicionParticipo($u['id']) . ' OR ' . self::condicionSubordinados($u['rolId']) . ')';

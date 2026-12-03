@@ -61,10 +61,24 @@ $inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
       <option value="LEG_VIATICOS">Legalización de viáticos sin anticipo</option>
     </select>
   </div>
+  <div>
+    <label for="filtroEstado" class="<?php echo $lblCls; ?>">Estado</label>
+    <select name="estado" id="filtroEstado" class="<?php echo $inputCls; ?>">
+      <option value="">Todos los estados</option>
+      <option value="EN_CURSO">En curso</option>
+      <option value="FINALIZADA">Finalizada</option>
+      <option value="RECHAZADA">Rechazada</option>
+      <option value="CANCELADA">Cancelada</option>
+    </select>
+  </div>
+  <div class="sm:col-span-2">
+    <label for="filtroPersona" class="<?php echo $lblCls; ?>"><?php echo $GAS_ADMIN ? 'Persona (solicitó o intervino)' : 'Solicitante'; ?></label>
+    <input id="filtroPersona" name="persona" placeholder="Nombre o apellido" class="<?php echo $inputCls; ?>">
+  </div>
 </form>
 
 <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-  <table class="min-w-full text-sm">
+  <table class="min-w-full text-sm" data-servidor>
     <thead id="cabeza" class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"></thead>
     <tbody id="filas" class="divide-y divide-slate-100"></tbody>
   </table>

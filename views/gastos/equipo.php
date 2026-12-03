@@ -33,6 +33,5 @@ $lblCls   = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate
   </table>
   <p id="vacio" class="hidden p-8 text-center text-sm text-slate-500">No hay actividad en ese rango.</p>
 </div>
-<div id="detalle" class="mt-6"></div>
 <?php } ?>
 <?php require dirname(__FILE__) . '/_pie.php'; ?>
