@@ -301,10 +301,12 @@ class GasSolicitudModel
         if (!empty($f['persona'])) {
             $q   = str_replace(array('[', '%', '_'), array('[[]', '[%]', '[_]'), trim($f['persona']));
             $lit = GasDb::str('%' . $q . '%');
-            $nom = "LTRIM(RTRIM(%s.NOMBRES)) + ' ' + LTRIM(RTRIM(%s.APELLIDOS)) LIKE $lit";
-            $c   = sprintf($nom, 'su', 'su');
+            $nom = function ($a) use ($lit) {
+                return "LTRIM(RTRIM($a.NOMBRES)) + ' ' + LTRIM(RTRIM($a.APELLIDOS)) LIKE $lit";
+            };
+            $c = $nom('su');
             if ($admin) {
-                $c .= ' OR EXISTS (SELECT 1 FROM T_GAS_SOLICITUD_LOG lg JOIN T_USUARIOS lu ON lu.ID = lg.USUARIO_ID WHERE lg.SOLICITUD_ID = s.ID AND ' . sprintf($nom, 'lu', 'lu') . ')';
+                $c .= ' OR EXISTS (SELECT 1 FROM T_GAS_SOLICITUD_LOG lg JOIN T_USUARIOS lu ON lu.ID = lg.USUARIO_ID WHERE lg.SOLICITUD_ID = s.ID AND ' . $nom('lu') . ')';
             }
             $w[] = '(' . $c . ')';
         }
