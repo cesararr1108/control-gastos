@@ -65,8 +65,8 @@ class GasCatalogo
             ),
             'APROBAR_JEFE' => array(
                 'nombre' => 'Aprobación del jefe directo', 'actor' => 'JEFE', 'decide' => true,
-                'tipos'  => array(self::TIPO_ANTICIPO),
-                'ayuda'  => 'Solo anticipos por viáticos: el jefe directo del solicitante (T_ROLES_JEFES_DIRECTOS) aprueba, devuelve o rechaza antes de Gerencia administrativa. Si el rol tiene varios jefes, cualquiera puede aprobar. Úsalo con la condición «Solo viáticos de un rol que requiere aprobación del jefe».',
+                'tipos'  => array(self::TIPO_ANTICIPO, self::TIPO_LEG_VIATICOS),
+                'ayuda'  => 'Solo viáticos (anticipo o legalización sin anticipo): el jefe directo del solicitante (T_ROLES_JEFES_DIRECTOS) aprueba, devuelve o rechaza antes de Gerencia administrativa. Si el rol tiene varios jefes, cualquiera puede aprobar. Úsalo con la condición «Solo viáticos de un rol que requiere aprobación del jefe».',
             ),
             'CONTABILIZAR' => array(
                 'nombre' => 'Contabilizar', 'actor' => 'ROL', 'decide' => false,
@@ -97,7 +97,7 @@ class GasCatalogo
             'ANTICIPO_VIATICOS' => 'Solo si el anticipo es por viáticos',
             'ANTICIPO_COTIZACION' => 'Solo si el anticipo es por cotización',
             'SALDO_EMPLEADO'    => 'Solo si la legalización de viáticos deja saldo a favor del empleado',
-            'JEFE_VIATICOS'     => 'Solo anticipo por viáticos de un rol que requiere aprobación del jefe directo',
+            'JEFE_VIATICOS'     => 'Solo viáticos (anticipo o legalización sin anticipo) de un rol que requiere aprobación del jefe directo',
         );
     }
 
@@ -115,8 +115,9 @@ class GasCatalogo
             // Viáticos con o sin anticipo (la legalización sin anticipo es siempre a favor del empleado).
             case 'SALDO_EMPLEADO':      return $tipo === 'VIATICOS' && isset($sol['SALDO_LEGALIZACION'])
                                             && $sol['SALDO_LEGALIZACION'] !== null && round((float) $sol['SALDO_LEGALIZACION'], 2) < 0;
-            // Solo anticipos por viáticos (no la legalización sin anticipo) cuyo solicitante tiene jefe directo y su rol no está exceptuado.
-            case 'JEFE_VIATICOS':       return $tipo === 'VIATICOS' && isset($sol['TIPO']) && $sol['TIPO'] === self::TIPO_ANTICIPO && !empty($sol['USUARIO_ID']) && GasJefesModel::requiereAprobacion($sol['USUARIO_ID']);
+            // Viáticos (anticipo o legalización sin anticipo) cuyo solicitante tiene jefe directo y su rol no está exceptuado.
+            case 'JEFE_VIATICOS':       return $tipo === 'VIATICOS' && isset($sol['TIPO']) && in_array($sol['TIPO'], array(self::TIPO_ANTICIPO, self::TIPO_LEG_VIATICOS), true)
+                                            && !empty($sol['USUARIO_ID']) && GasJefesModel::requiereAprobacion($sol['USUARIO_ID']);
             default:                    return true; // SIEMPRE
         }
     }

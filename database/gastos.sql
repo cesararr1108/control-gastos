@@ -419,16 +419,17 @@ BEGIN
     (@f, 4, 'PAGAR',                'Pagar y montar comprobante',         'ROL',         @rolTes, 'SIEMPRE');
 END
 
-/* Legalización de viáticos SIN anticipo: va directo a Gerencia (no pasa por el jefe directo). */
+/* Legalización de viáticos SIN anticipo: primero el jefe directo (si el rol tiene jefe y no está exceptuado) y luego Gerencia. */
 IF NOT EXISTS (SELECT 1 FROM dbo.T_GAS_FLUJOS WHERE TIPO='LEG_VIATICOS' AND ORGANIZACION_VENTA IS NULL AND NOMBRE='Legalización de viáticos (general)')
 BEGIN
   INSERT dbo.T_GAS_FLUJOS (TIPO, NOMBRE) VALUES ('LEG_VIATICOS', 'Legalización de viáticos (general)');
   SET @f = SCOPE_IDENTITY();
   INSERT dbo.T_GAS_FLUJO_PASOS (FLUJO_ID, ORDEN, ACCION, NOMBRE, RESPONSABLE_TIPO, ROL_ID, CONDICION) VALUES
     (@f, 1, 'MONTAR_PRELIMINAR',    'Legalización de viáticos',          'SOLICITANTE', NULL,    'SIEMPRE'),
-    (@f, 2, 'APROBAR',              'Aprobar legalización',               'ROL',         @rolGA,  'SIEMPRE'),
-    (@f, 3, 'CONTABILIZAR',         'Contabilizar',                       'ROL',         @rolCont,'SIEMPRE'),
-    (@f, 4, 'PAGAR',                'Pagar y montar comprobante',         'ROL',         @rolTes, 'SIEMPRE');
+    (@f, 2, 'APROBAR_JEFE',         'Aprobación del jefe directo',        'JEFE',        NULL,    'JEFE_VIATICOS'),
+    (@f, 3, 'APROBAR',              'Aprobar legalización',               'ROL',         @rolGA,  'SIEMPRE'),
+    (@f, 4, 'CONTABILIZAR',         'Contabilizar',                       'ROL',         @rolCont,'SIEMPRE'),
+    (@f, 5, 'PAGAR',                'Pagar y montar comprobante',         'ROL',         @rolTes, 'SIEMPRE');
 END
 
 /* MIGRACION (instalaciones anteriores). Es idempotente y no toca las solicitudes en curso
