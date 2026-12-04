@@ -42,18 +42,28 @@ class GasListasModel
     }
 
     /** Valida la oficina elegida al crear una solicitud (obligatoria y de la organización del usuario). Devuelve su código. */
+    /**
+     * Oficinas de venta que se pueden elegir al CREAR una solicitud: las de TODAS las organizaciones, sin
+     * restricción de sede. Filas: OFICINA, DESCRIPCION, ORGANIZACION.
+     */
+    public static function oficinasCrear()
+    {
+        return GasDb::all('SELECT DISTINCT LTRIM(RTRIM(OFICINA_VENTAS)) AS OFICINA, LTRIM(RTRIM(DESCRIPCION)) AS DESCRIPCION, LTRIM(RTRIM(ORGANIZACION_VENTAS)) AS ORGANIZACION
+                             FROM T_OFICINAS_VENTAS WHERE OFICINA_VENTAS IS NOT NULL ORDER BY ORGANIZACION, DESCRIPCION');
+    }
+
     public static function oficinaValida($oficina, $u)
     {
         $o = trim((string) $oficina);
         if ($o === '') {
             throw new GasError('Selecciona la oficina de la solicitud.');
         }
-        foreach (self::oficinas($u) as $r) {
+        foreach (self::oficinasCrear() as $r) {
             if ($r['OFICINA'] === $o) {
                 return $o;
             }
         }
-        throw new GasError('La oficina elegida no es válida para tu organización.');
+        throw new GasError('La oficina elegida no es válida.');
     }
 
     /** Centros de costos (T_CENTROS_COSTOS: CENTRO, DESCRIPCION) para el select. */

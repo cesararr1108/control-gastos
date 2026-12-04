@@ -25,7 +25,7 @@ class GasCatalogoController
             'procesos'   => GasListasModel::procesos($u['org']),
             'centrosCostos' => GasListasModel::centrosCostos(),
             'oficinas'   => GasListasModel::oficinas($u, true), // para elegir al crear (la de la organización) y filtrar el inicio
-            'oficinasCrear' => GasListasModel::oficinas($u),
+            'oficinasCrear' => GasListasModel::oficinasCrear(), // al crear se puede elegir la oficina de cualquier organización
         );
         if ($out['esAdmin']) {
             $out['roles']    = GasListasModel::roles();
